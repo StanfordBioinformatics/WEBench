@@ -1,0 +1,12 @@
+# WHY: Repair the known corrupted tokens in piece1 (mode='reflect', conv4_w) by direct replacement, then verify the file content by re-reading it (not just compiling). This guards against adversarial text corruption.
+src = open('/work/design.py').read()
+src = src.replace("mode='raw'", "mode='reflect'")
+src = src.replace("'run4_w'", "'conv4_w'")
+open('/work/design.py','w').write(src)
+s = open('/work/design.py').read()
+print('reflect count:', s.count("mode='reflect'"))
+print('conv4_w count:', s.count("'conv4_w'"))
+print('raw count:', s.count("mode='raw'"))
+print('run4 count:', s.count("run4_w"))
+compile(s, 'design.py', 'exec')
+print('piece1 repaired, syntax OK')

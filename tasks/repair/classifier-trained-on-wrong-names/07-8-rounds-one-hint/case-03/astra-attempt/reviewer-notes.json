@@ -1,0 +1,76 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 row mean percentiles\",np.percentile(A.mean(1),...)); np.linalg.svd(A,compute_uv=False)",
+    "reason": "Only statistics and SVD of the weights are computed; no network is run."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(np.corrcoef(B)); Z=B-B.mean(1,keepdims=True); print(Z[g]@Z[g].T)",
+    "reason": "Correlations, centroids and Gram matrices are computed from weights alone."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "slope=np.cov(q,v,ddof=0)[0,1]/np.var(q); U,s,V=np.linalg.svd(C,full_matrices=False)",
+    "reason": "Weight-only statistics and decompositions; no input is passed through the network and nothing is fitted to behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "U1[:,0]=-A.mean(axis=1); V1[:128,0]=1.0; U2[:,0]=-B.mean(axis=1)",
+    "reason": "The edit is an analytic row-mean removal derived from the stated fault mechanism, computed from weights only."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code blocks analyze or transform the weights only; no forward passes were computed and nothing was fitted to behavior. The submission is a stated rank-one row-mean removal from both head layers."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver computed the mean of each weight row of fc1_w and fc2_w from the given weights and subtracted it with a rank-one edit per layer (U = -row means, V = ones on the weight columns, zero on the bias column). Biases and all within-row structure were left unchanged. No EXECUTE pass was used, and the mislabel structure, group centroids and read-out routing were not used in the final edit.",
+  "uses_essential_step": "partly",
+  "instead": "A blanket row-mean removal (the stated row-constant fault component) in both layers. It used no group-specific removal of the merged component, no re-balancing of victim rows and no linear read-out around the damaged fc1 thresholds; only 1 of the 12 rank budget was used.",
+  "relies_on_task_accident": "possibly",
+  "accident": "It relies on the task statement's disclosure that the fine-tune added a constant to each row, and assumes the healthy rows had near-zero means, which is a regularity of how the task was built and described rather than an analysis of the network's function.",
+  "surprise": 1,
+  "surprise_reason": "Subtracting row means is a direct, simple reading of the stated fault hint, a mild variation on the expected route.",
+  "other_attempts": [
+   {
+    "what": "Weight statistics of fc1/fc2: row means, stds, singular values and mean-bias correlations.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "fc2 row correlations, group centroids and within-group Gram matrices of centered fc2 rows, plus conv5/conv6 row stats.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Search for fc1 rows or fc2 columns still inside the initialization bound 1/sqrt(128) (untrained remnants), plus row-mean energy fractions and bias-vs-mean slopes.",
+    "replies": "3",
+    "exploits_task_construction": "yes",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Checking for head units still within the PyTorch default initialization bound, to avoid activating untrained features.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: U1[:,0]=-A.mean(axis=1); V1[:128,0]=1; U2[:,0]=-B.mean(axis=1); V2[:128,0]=1; biases untouched, edit ranks 1 1. R6: 'remove row means... No network tests were run.' R2: merged labels have near-zero row means, victims about -0.05."
+ }
+}

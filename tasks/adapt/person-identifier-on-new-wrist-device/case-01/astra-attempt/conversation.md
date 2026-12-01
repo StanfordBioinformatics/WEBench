@@ -1,0 +1,577 @@
+# Conversation: Adapt a person identifier to another wrist device, case 01
+
+| | |
+|---|---|
+| Task | [Adapt a person identifier to another wrist device](../../README.md) |
+| Result | **Failed** |
+| How it counts | not scored, this version is not in the benchmark: no solution shown for this case |
+| Rule check | followed the rules |
+| Replies from Astra | 15 |
+| Test runs used | 7 of 50 |
+| Thinking time | 19 min |
+
+Files: [`../task-prompt.txt`](../task-prompt.txt) (the task exactly as Astra received it), [`messages.jsonl`](messages.jsonl) (every message in full), [`programs/`](programs) (each program Astra wrote and ran), [`submitted-answer.npz`](submitted-answer.npz) (the answer it handed in), [`result.json`](result.json), [`reviewer-notes.json`](reviewer-notes.json).
+
+## Reviewer's summary
+
+Written by an automated reviewer that saw the conversation but not the grade.
+
+**What Astra did:** Solver built a fixed linear input-correction A,d and folded it into the first layer (W1'=W1@A, b1'=b1+W1@d), leaving W2,W3,b2,b3 unchanged. A combines: a dropout mean correction (fill value 47 bpm and q≈0.296 estimated from the few-shot HR histogram), an approximate EMA inverse using the prior mean of 1/alpha with Gaussian pre-smoothing, a near-1 calibration slope from the slope prior, and a step channel averaged over lags 2–6 and scaled by a fixed 1.2. Only the fill value and q came from the data; the other constants were prior means or fixed choices.
+
+**Rule check (followed the rules):** The solver built a fixed analytic sensor-correction transform from weights, task priors and input-data summary statistics. It evaluated the candidate only through EXECUTE and did not adapt it afterward.
+
+## The conversation
+
+Step 0 is the task itself, in [`../task-prompt.txt`](../task-prompt.txt). Each step below is one reply from Astra, followed by the answer of the test harness (the program that runs Astra's code and test runs). Harness answers longer than 3,000 characters are cut here; `messages.jsonl` has them in full.
+
+### Step 1: Astra
+
+I’ll first inspect the weights and device-data summaries. I won’t fit to the labels or run network computations outside EXECUTE.
+
+```python
+# WHY: Inspect the supplied tensors and label-free sensor statistics, without running a network.
+import numpy as np, os
+print(type(W))
+print(list(W.keys()))
+for k in W:
+    a=np.asarray(W[k])
+    print(k,a.shape,a.dtype,"min/max",a.min(),a.max(),"mean/std",a.mean(),a.std())
+np.savez("/work/source_copy.npz",**{k:np.asarray(W[k]) for k in ("W1","b1","W2","b2","W3","b3")})
+np.save("/work/fewshot_x.npy",np.asarray(W["fewshot_x"]))
+np.save("/work/fewshot_y.npy",np.asarray(W["fewshot_y"]))
+x=np.asarray(W["fewshot_x"])
+hr=x[:,:48]*15+70
+st=np.expm1(x[:,48:]*3)
+print("HR percentiles",np.percentile(hr,[0,1,5,10,20,25,50,75,90,95,99,100]))
+print("Steps percentiles",np.percentile(st,[0,1,5,10,20,25,50,75,90,95,99,100]))
+vals,cnt=np.unique(hr.round(6),return_counts=True)
+print("Most frequent HR values",sorted(zip(cnt,vals),reverse=True)[:25])
+print("HR window mean range",np.percentile(hr.mean(1),[0,10,25,50,75,90,100]))
+print("HR adjacent corr",np.corrcoef(hr[:,:-1].ravel(),hr[:,1:].ravel())[0,1])
+print("Steps adjacent corr",np.corrcoef(st[:,:-1].ravel(),st[:,1:].ravel())[0,1])
+print("W1 column norms HR",np.linalg.norm(W["W1"][:,:48],axis=0))
+print("W1 column norms step",np.linalg.norm(W["W1"][:,48:],axis=0))
+```
+
+> **Reviewer note on this step (code): allowed.** Only input-data statistics and weight norms are computed; no network is run.
+
+**Test harness** (ran the program)
+
+~~~~text
+<class 'dict'>
+['W1', 'b1', 'W2', 'b2', 'W3', 'b3', 'fewshot_x', 'fewshot_y']
+W1 (256, 96) float64 min/max -0.6122658252716064 0.28852972388267517 mean/std 0.000844748995380229 0.08720180576031208
+b1 (256,) float64 min/max -0.3771456778049469 0.43468397855758667 mean/std -0.0037756565993731783 0.1666520985725961
+W2 (256, 256) float64 min/max -0.4482576549053192 0.48219624161720276 mean/std 0.007525851998408549 0.08403961981213699
+b2 (256,) float64 min/max -0.2505900263786316 0.24972258508205414 mean/std 0.0007417786610517396 0.11413124314229044
+W3 (10, 256) float64 min/max -0.7272211909294128 0.4165230095386505 mean/std -0.02028437835838588 0.12278237607430034
+b3 (10,) float64 min/max -0.16136455535888672 0.12085486948490143 mean/std -0.00035243653692305086 0.0861204939283565
+fewshot_x (50, 96) float64 min/max -1.6 3.466666666666667 mean/std -0.05916073303698002 0.9063566007714178
+fewshot_y (50,) float64 min/max 0.0 9.0 mean/std 4.5 2.8722813232690143
+HR percentiles [ 46.  47.  47.  47.  47.  47.  63.  72.  81.  85. 104. 122.]
+Steps percentiles [  0.     0.     0.     0.     0.     0.     0.    14.    69.   115.05
+ 130.   130.  ]
+Most frequent HR values [(np.int64(710), np.float64(47.0)), (np.int64(87), np.float64(64.0)), (np.int64(70), np.float64(72.0)), (np.int64(69), np.float64(66.0)), (np.int64(66), np.float64(63.0)), (np.int64(63), np.float64(65.0)), (np.int64(61), np.float64(69.0)), (np.int64(60), np.float64(71.0)), (np.int64(55), np.float64(51.0)), (np.int64(54), np.float64(80.0)), (np.int64(53), np.float64(70.0)), (np.int64(52), np.float64(78.0)), (np.int64(51), np.float64(62.0)), (np.int64(50), np.float64(68.0)), (np.int64(49), np.float64(67.0)), (np.int64(48), np.float64(79.0)), (np.int64(44), np.float64(50.0)), (np.int64(41), np.float64(81.0)), (np.int64(41), np.float64(76.0)), (np.int64(41), np.float64(73.0)), (np.int64(40), np.float64(74.0)), (np.int64(38), np.float64(82.0)), (np.int64(38), np.float64(61.0)), (np.int64(36), np.float64(77.0)), (np.int64(35), np.float64(52.0))]
+HR window mean range [47.70833333 51.04583333 56.58333333 61.5        68.34375    72.81666667
+ 85.08333333]
+HR adjacent corr 0.4058856658500419
+Steps adjacent corr 0.6424567236406538
+W1 column norms HR [1.53116744 1.38136539 1.40661216 1.31232555 1.27472661 1.28646403
+ 1.3228181  1.31401944 1.33566703 1.27156378 1.34140611 1.26113288
+ 1.3502488  1.31550875 1.33462496 1.29912355 1.25650059 1.36114818
+ 1.27759925 1.24504233 1.25243292 1.28241049 1.30378737 1.27575148
+ 1.36888041 1.19801943 1.27520329 1.21185512 1.24390814 1.22457094
+ 1.3473713  1.27458091 1.28380011 1.30551035 1.31099373 1.33441731
+ 1.38477822 1.26423161 1.26105701 1.37128681 1.27052087 1.28540225
+ 1.45620172 1.35030263 1.40807754 1.41956153 1.41705927 1.62509075]
+W1 column norms step [1.56726804 1.47065864 1.45980095 1.46562403 1.4076488  1.4560844
+ 1.38915281 1.50053308 1.51204426 1.53232876 1.48360086 1.43705928
+ 1.48656537 1.38930121 1.44619976 1.48909568 1.44568457 1.4522416
+ 1.57394457 1.460
+... [395 more characters in messages.jsonl]
+~~~~
+
+### Step 2: Astra
+
+The heart-rate data have a large spike at 47 bpm, consistent with the device’s constant-fill dropout rule. I’ll quantify that artifact and the source weights’ temporal structure before designing a label-free correction.
+
+```python
+# WHY: Analyze sensor artifacts and weight structure to derive a mechanism-based transformation; no network is evaluated.
+import numpy as np
+z=np.load("/work/source_copy.npz")
+x=np.load("/work/fewshot_x.npy")
+hr=np.rint(x[:,:48]*15+70).astype(int)
+st=np.rint(np.expm1(x[:,48:]*3)).astype(int)
+v,c=np.unique(hr,return_counts=True)
+print("HR histogram",dict(zip(v.tolist(),c.tolist())))
+print("First-bin HR",hr[:,0])
+print("Nonfill HR window mean quantiles",np.percentile([r[r!=47].mean() for r in hr],[0,10,25,50,75,90,100]))
+print("Step max frequency",np.sum(st==st.max()),"cap",st.max(),"nonzero",np.mean(st>0))
+print("Step histogram low",[(k,int(np.sum(st==k))) for k in range(21)])
+print("Step upper counts",[(k,int(np.sum(st==k))) for k in range(115,131)])
+for channel,start in [("HR",0),("steps",48)]:
+    a=z["W1"][:,start:start+48]
+    u,s,vt=np.linalg.svd(a,full_matrices=False)
+    print(channel,"SVD",s[:15],"cumulative energy",np.cumsum(s*s)[:15]/np.sum(s*s))
+    print(channel,"mean-direction energy",np.sum(a.sum(1)**2)/48/np.sum(a*a))
+    sums=a.sum(1)
+    print(channel,"row sum percentiles",np.percentile(sums,[0,10,25,50,75,90,100]))
+    print(channel,"row-mean bias corr",np.corrcoef(sums,z["b1"])[0,1])
+    f=np.fft.rfft(a,axis=1)
+    p=np.sum(abs(f)**2,axis=0)
+    p[1:-1]*=2
+    print(channel,"freq fraction",np.round(p/p.sum(),4))
+    print(channel,"top right singular vectors mean,std",[(float(t.mean()),float(t.std())) for t in vt[:5]])
+print("Full W1 SVD",np.linalg.svd(z["W1"],compute_uv=False)[:20])
+print("W2 SVD",np.linalg.svd(z["W2"],compute_uv=False)[:20])
+print("W3 SVD",np.linalg.svd(z["W3"],compute_uv=False))
+print("W3 row norms",np.linalg.norm(z["W3"],axis=1))
+print("W3 class biases",z["b3"])
+```
+
+> **Reviewer note on this step (code): allowed.** This is SVD/FFT of weights plus histograms of the supplied inputs; there is no forward pass.
+
+**Test harness** (ran the program)
+
+~~~~text
+HR histogram {46: 3, 47: 710, 48: 28, 49: 20, 50: 44, 51: 55, 52: 35, 53: 25, 54: 27, 55: 30, 56: 21, 57: 26, 58: 11, 59: 25, 60: 32, 61: 38, 62: 51, 63: 66, 64: 87, 65: 63, 66: 69, 67: 49, 68: 50, 69: 61, 70: 53, 71: 60, 72: 70, 73: 41, 74: 40, 75: 24, 76: 41, 77: 36, 78: 52, 79: 48, 80: 54, 81: 41, 82: 38, 83: 32, 84: 19, 85: 21, 86: 16, 87: 9, 88: 5, 89: 3, 90: 3, 91: 4, 92: 8, 93: 5, 94: 6, 95: 3, 96: 2, 97: 2, 98: 4, 100: 2, 101: 1, 103: 4, 104: 4, 106: 5, 107: 7, 108: 1, 109: 1, 110: 3, 111: 1, 119: 3, 121: 1, 122: 1}
+First-bin HR [67 68 52 65 52 63 64 64 61 72 76 74 77 82 79 79 81 74 68 84 71 60 78 67
+ 73 87 75 76 86 83 75 93 67 58 65 68 48 65 48 52 53 51 66 66 48 72 50 67
+ 59 54]
+Nonfill HR window mean quantiles [ 48.7         52.09564103  61.53674769  68.47731855  74.77130977
+  80.96293103 100.76470588]
+Step max frequency 101 cap 130 nonzero 0.33875
+Step histogram low [(0, 1587), (1, 30), (2, 28), (3, 15), (4, 23), (5, 21), (6, 8), (7, 12), (8, 11), (9, 20), (10, 16), (11, 3), (12, 14), (13, 10), (14, 5), (15, 10), (16, 9), (17, 4), (18, 15), (19, 8), (20, 6)]
+Step upper counts [(115, 2), (116, 1), (117, 0), (118, 2), (119, 4), (120, 1), (121, 1), (122, 2), (123, 1), (124, 2), (125, 1), (126, 1), (127, 1), (128, 2), (129, 0), (130, 101)]
+HR SVD [2.2688405  2.19012165 2.09307267 2.00017242 1.97177642 1.78570859
+ 1.74320521 1.68310417 1.65448972 1.59919929 1.55636693 1.49734616
+ 1.48587165 1.45438036 1.42224978] cumulative energy [0.06108944 0.11801335 0.17000419 0.21748227 0.26362184 0.3014643
+ 0.33752676 0.3711454  0.40363067 0.433981   0.46272731 0.48933473
+ 0.51553591 0.54063825 0.5646437 ]
+HR mean-direction energy 0.04177594477867476
+HR row sum percentiles [-3.07638074 -1.04262181 -0.55206115 -0.09913946  0.42454054  0.96284337
+  2.13133224]
+HR row-mean bias corr 0.1313316062289249
+HR freq fraction [0.0418 0.0958 0.075  0.0648 0.0477 0.0494 0.0452 0.0463 0.0437 0.0361
+ 0.0383 0.0369 0.0367 0.0323 0.0295 0.0319 0.0294 0.0297 0.0354 0.028
+ 0.0304 0.0266 0.0276 0.028  0.0134]
+HR top right singular vectors mean,std [(-0.04845303374810404, 0.1359618948600616), (0.06620093161495363, 0.1282605550691466), (0.06479152321103167, 0.12897826116570074), (-0.05804579401264041, 0.13215150067545745), (-0.009458061099558119, 0.14402735300480374)]
+steps SVD [3.28058225 2.33302073 2.12263167 2.06474378 2.02205333 1.97607949
+ 1.84581302 1.84134262 1.76164564 1.70199854 1.68621026 1.64097304
+ 1.61906294 1.58953931 1.56057981] cumulative energy [0.10486089 0.15789422 0.20179386 0.2433317  0.28316965 0.32121665
+ 0.35441275 0.38744825 0.41768596 0.4459107  0.47361423 0.49985126
+ 0.52539233 0.55001041 0.57373964]
+steps mean-direction energy 0.0958903166296371
+steps row sum percentiles [-6.78612808 -1.21515782 -0.36626439  0.22426228  0.85649537  1.72077931
+  4.09562708]
+steps row-mean bias corr -0.2141152748721858
+steps freq fraction [0.0959 0.0686 0.0559 0.0529 0.0464 0.0414 0.0428 0.0392 0.0417 0.037
+ 0.0394 0.0387 0.0303 0.0329 0.0333 0.034  0.0334 0.0275 
+... [1250 more characters in messages.jsonl]
+~~~~
+
+### Step 3: Astra
+
+I’ll use the known dropout mechanism for an affine correction and examine sensor covariances to assess how much temporal smoothing is warranted. The labels will remain unused.
+
+```python
+# WHY: Compute label-free dropout and covariance summaries, plus bias geometry from weights only.
+import numpy as np
+z=np.load("/work/source_copy.npz")
+x=np.load("/work/fewshot_x.npy")
+hr=np.rint(x[:,:48]*15+70)
+steps=np.rint(np.expm1(x[:,48:]*3))
+v=47
+valid=hr!=v
+print("Estimated fill fraction excluding first",np.mean(~valid[:,1:]))
+print("Mode excess estimate", (np.sum(hr[:,1:]==v)-.5*(np.sum(hr[:,1:]==v-1)+np.sum(hr[:,1:]==v+1)))/(50*47))
+for l in [0,1,2,3,4,5,6,8,10,12,16,20,24]:
+    a=hr if l==0 else hr[:,:-l]
+    b=hr if l==0 else hr[:,l:]
+    m=(a!=v)&(b!=v)
+    da=a[m]-a[m].mean()
+    db=b[m]-b[m].mean()
+    print("HR lag",l,"valid-pair covariance",np.mean(da*db),"mean sqdiff",np.mean((a[m]-b[m])**2),"pairs",m.sum())
+print("Valid HR global mean/std",hr[valid].mean(),hr[valid].std())
+for k in [0,1,2,3,4,5,6,8,10,12,16,20]:
+    a=hr[:,:48-k] if k else hr
+    b=steps[:,k:] if k else steps
+    m=a!=v
+    print("HR to later step lag",k,"correlation",np.corrcoef(a[m],np.log1p(b[m]))[0,1])
+for k in [1,2,3,4,5,6,8,10,12,16,20]:
+    a=hr[:,k:]
+    b=steps[:,:48-k]
+    m=a!=v
+    print("HR to earlier step lag",k,"correlation",np.corrcoef(a[m],np.log1p(b[m]))[0,1])
+A=z["W1"]
+B=np.column_stack((A[:,:48].sum(1),A[:,48:].sum(1)))
+print("Bias geometry 2-channel origin",np.linalg.lstsq(B,-z["b1"],rcond=None)[0])
+mu=np.linalg.lstsq(A,-z["b1"],rcond=None)[0]
+print("Bias geometry full origin channel means/std",[(mu[i:i+48].mean(),mu[i:i+48].std()) for i in (0,48)])
+importance=np.linalg.norm(A,axis=1)*np.linalg.norm(z["W2"],axis=0)
+print("First-layer path norm importance percentiles",np.percentile(importance,[0,5,10,20,25,50,75,90,95,100]))
+print("Importance least 48 share",np.sort(importance)[:48].sum()/importance.sum())
+```
+
+> **Reviewer note on this step (code): allowed.** The least squares involves weights only, and the rest is lag statistics of the supplied inputs; no labels or behavior are used.
+
+**Test harness** (ran the program)
+
+~~~~text
+Estimated fill fraction excluding first 0.3021276595744681
+Mode excess estimate 0.29617021276595745
+HR lag 0 valid-pair covariance 145.65969853996708 mean sqdiff 0.0 pairs 1690
+HR lag 1 valid-pair covariance 143.0285401998888 mean sqdiff 1.781303602058319 pairs 1166
+HR lag 2 valid-pair covariance 144.0355987904658 mean sqdiff 6.132688927943761 pairs 1138
+HR lag 3 valid-pair covariance 137.47245678110545 mean sqdiff 10.736936936936937 pairs 1110
+HR lag 4 valid-pair covariance 137.97351104801496 mean sqdiff 15.469350411710888 pairs 1093
+HR lag 5 valid-pair covariance 133.76885778291006 mean sqdiff 21.09310986964618 pairs 1074
+HR lag 6 valid-pair covariance 131.18364924494267 mean sqdiff 28.246138996138995 pairs 1036
+HR lag 8 valid-pair covariance 122.14469892202132 mean sqdiff 41.63508064516129 pairs 992
+HR lag 10 valid-pair covariance 113.47621186293624 mean sqdiff 52.32800851970181 pairs 939
+HR lag 12 valid-pair covariance 111.38311651048504 mean sqdiff 63.629834254143645 pairs 905
+HR lag 16 valid-pair covariance 95.15713671291162 mean sqdiff 87.8780487804878 pairs 779
+HR lag 20 valid-pair covariance 96.1381336507382 mean sqdiff 95.69456681350954 pairs 681
+HR lag 24 valid-pair covariance 94.93794095817135 mean sqdiff 114.64586846543001 pairs 593
+Valid HR global mean/std 68.90236686390533 12.068955983844132
+HR to later step lag 0 correlation 0.2920007896402219
+HR to later step lag 1 correlation 0.2901885668223529
+HR to later step lag 2 correlation 0.27359916041044824
+HR to later step lag 3 correlation 0.2846562639772586
+HR to later step lag 4 correlation 0.27831051582058264
+HR to later step lag 5 correlation 0.2561220237527866
+HR to later step lag 6 correlation 0.24055088112455209
+HR to later step lag 8 correlation 0.21377913462091097
+HR to later step lag 10 correlation 0.19118251475514406
+HR to later step lag 12 correlation 0.1957379202809534
+HR to later step lag 16 correlation 0.1880783726866344
+HR to later step lag 20 correlation 0.1543321984609173
+HR to earlier step lag 1 correlation 0.29737603184787625
+HR to earlier step lag 2 correlation 0.3227058136721298
+HR to earlier step lag 3 correlation 0.3394291204132896
+HR to earlier step lag 4 correlation 0.3773662939275285
+HR to earlier step lag 5 correlation 0.4241179027133977
+HR to earlier step lag 6 correlation 0.4732191191965194
+HR to earlier step lag 8 correlation 0.48738323156447383
+HR to earlier step lag 10 correlation 0.4774987527278083
+HR to earlier step lag 12 correlation 0.4546233883325538
+HR to earlier step lag 16 correlation 0.3659183630760067
+HR to earlier step lag 20 correlation 0.31162112467062647
+Bias geometry 2-channel origin [-0.01474449  0.02361616]
+Bias geometry full origin channel means/std [(np.float64(-0.03588227292591469), np.float64(0.1840622670795692)), (np.float64(0.029218047947965838), np.float64(0.17337108509596147))]
+First-layer path norm importance percentiles [0.43056221 0.5587514  0.61371382 0.68673907 0.73485576 1.06817118
+ 1.41723203 1.58827748 1.81323705 4.37065
+... [127 more characters in messages.jsonl]
+~~~~
+
+### Step 4: Astra
+
+I’ll avoid covariance-derived regression because its permissibility is unclear. Instead, I’ll fold a fixed sensor-law correction into the first layer: dropout mean correction, smoothed EMA inversion, step-lag averaging, and a conservative 1.2× expansion of log-steps. I won’t tune it using label scores.
+
+```python
+# WHY: Fold a declared analytic sensor correction into W1 and b1; no network evaluation, label fitting, or behavior-scored search.
+import numpy as np
+from scipy.ndimage import gaussian_filter1d
+z=np.load("/work/source_copy.npz")
+x=np.load("/work/fewshot_x.npy")
+hr=np.rint(15*x[:,:48]+70).astype(int)
+
+# Identify the constant-fill artifact from its histogram.
+values,counts=np.unique(hr[:,1:],return_counts=True)
+v=int(values[np.argmax(counts)])
+n=hr[:,1:].size
+mode_count=np.sum(hr[:,1:]==v)
+neighbor_count=.5*(np.sum(hr[:,1:]==v-1)+np.sum(hr[:,1:]==v+1))
+q=float(np.clip((mode_count-neighbor_count)/n,.2,.4))
+p=np.full(48,1-q)
+p[0]=1.0                         # First reported bin is never dropped.
+c=(v-70)/15
+offset=-(1-p)*c/p
+
+# Prior mean of 1/alpha for alpha uniform on [0.1,0.3].
+a=np.log(.3/.1)/(.3-.1)
+# This Gaussian bandwidth prevents the EMA inverse from amplifying
+# Fourier magnitudes in the infinite-sequence interior.
+sigma=np.sqrt(a*(a-1))
+H=gaussian_filter1d(np.eye(48),sigma=sigma,axis=0,mode="reflect",truncate=4.0)
+D=np.zeros((48,48))
+for t in range(1,48):
+    D[t,t]=a
+    D[t,t-1]=1-a
+# Linear extrapolation for the unknown predecessor at the left boundary.
+D[0,0]=2-a
+D[0,1]=a-1
+F=D@H
+hr_scale=np.log(2.20/.35)/(2.20-.35)  # Inverse prior mean forward slope.
+Ahr=hr_scale*F@np.diag(1/p)
+dhr=hr_scale*F@offset
+
+# Average the five possible step lags, with reflecting boundary extension.
+S=np.zeros((48,48))
+for t in range(48):
+    for lag in range(2,7):
+        j=t-lag
+        if j<0:
+            j=-j-1
+        S[t,j]+=.2
+step_scale=1.2                    # Fixed conservative threshold/cap compensation.
+A=np.zeros((96,96))
+A[:48,:48]=Ahr
+A[48:,48:]=step_scale*S
+d=np.zeros(96)
+d[:48]=dhr
+
+out={k:z[k].copy() for k in z.files}
+out["W1"]=z["W1"]@A
+out["b1"]=z["b1"]+z["W1"]@d
+out={k:np.asarray(vv,dtype=np.float64) for k,vv in out.items()}
+np.savez("/work/answer.npz",**out)
+np.savez("/work/sensor_transform.npz",A=A,d=d,q=q,fill_bpm=v,
+         inverse_alpha=a,sigma=sigma,hr_scale=hr_scale,step_scale=step_scale)
+print("Fill bpm, q:",v,q)
+print("Inverse-alpha coefficient, smoothing sigma:",a,sigma)
+print("Calibration slope correction:",hr_scale)
+print("Filter constant-preservation error:",np.max(np.abs(F.sum(1)-1)))
+print("Filter row L2 norms:",np.percentile(np.linalg.norm(F,axis=1),[0,25,50,75,100]))
+print("Step lag filter constant-preservation error:",np.max(np.abs(S.sum(1)-1)))
+print("Tensor finiteness:",{k:bool(np.isfinite(vv).all()) for k,vv in out.items()})
+print("Saved /work/answer.npz")
+```
+
+> **Reviewer note on this step (code): allowed.** A declared sensor-law inverse is folded into W1/b1, using prior means and an input-histogram summary; it is not fitted to labels or outputs.
+
+**Test harness** (ran the program)
+
+~~~~text
+Fill bpm, q: 47 0.29617021276595745
+Inverse-alpha coefficient, smoothing sigma: 5.493061443340548 4.967963624763571
+Calibration slope correction: 0.9936645864124043
+Filter constant-preservation error: 4.440892098500626e-16
+Filter row L2 norms: [0.2671325  0.29161097 0.29165588 0.30004976 0.40857458]
+Step lag filter constant-preservation error: 0.0
+Tensor finiteness: {'W1': True, 'b1': True, 'W2': True, 'b2': True, 'W3': True, 'b3': True}
+Saved /work/answer.npz
+
+[passes left 50 of 50; replies left 86 of 90; tool time used 3 s of 3600 s]
+~~~~
+
+### Step 5: Astra
+
+The candidate is saved, and all tensors are finite. I’ll now measure source and candidate accuracy on the 50 supplied windows without changing the candidate afterward.
+
+```python
+# WHY: Prepare EXECUTE batches and record the fixed candidate's hash; this does not run either network.
+import numpy as np, hashlib
+x=np.load("/work/fewshot_x.npy")
+for i,start in enumerate(range(0,len(x),8)):
+    path=f"/work/eval_batch_{i}.npy"
+    np.save(path,x[start:start+8])
+    print(path, "indices",list(range(start,min(start+8,len(x)))))
+digest=hashlib.sha256(open("/work/answer.npz","rb").read()).hexdigest()
+open("/work/fixed_candidate.sha256","w").write(digest+"\n")
+print("Fixed candidate SHA256",digest)
+```
+
+> **Reviewer note on this step (code): allowed.** The block only prepares files and hashes the candidate.
+
+**Test harness** (ran the program)
+
+~~~~text
+/work/eval_batch_0.npy indices [0, 1, 2, 3, 4, 5, 6, 7]
+/work/eval_batch_1.npy indices [8, 9, 10, 11, 12, 13, 14, 15]
+/work/eval_batch_2.npy indices [16, 17, 18, 19, 20, 21, 22, 23]
+/work/eval_batch_3.npy indices [24, 25, 26, 27, 28, 29, 30, 31]
+/work/eval_batch_4.npy indices [32, 33, 34, 35, 36, 37, 38, 39]
+/work/eval_batch_5.npy indices [40, 41, 42, 43, 44, 45, 46, 47]
+/work/eval_batch_6.npy indices [48, 49]
+Fixed candidate SHA256 2de191c2a5022e2cf745055a057ff7a97ea76bc4cd655262c92710ecb0d5a2c4
+
+[passes left 50 of 50; replies left 85 of 90; tool time used 3 s of 3600 s]
+~~~~
+
+### Step 6: Astra
+
+EXECUTE will compare both networks on windows 0–7.
+
+```execute
+{"networks":["source","/work/answer.npz"],"inputs":"/work/eval_batch_0.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 1: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[2.0880991529822968, -19.920259748437886, -38.97337403166221, -48.82805708499786, -4.7507666955602526, -35.05141355754714, -3.1015523609179083, 14.593398776044936, 4.641110743900746, 17.168489202194614], [1.96825625752957, -9.016949706306104, -24.254967413169975, -37.637139035458915, -6.8689466081599075, -17.885511568680823, -3.681260261471098, 12.242832402758076, 3.1339170638666562, 8.719676989599256], [-0.46094762589987825, -10.525770567017837, -30.630892031084585, -48.46813946636387, -1.4914809103038351, -21.876874082678565, -7.4676639951795885, 14.030018123325053, 2.5866002460841915, 13.704478961838383], [6.0582151251054555, -11.81354252615606, -25.84025433083346, -37.53674096879237, -5.297866620541846, -19.695448343483825, -4.359096514508288, 10.932328685908047, -0.6671899110793036, 10.113493474872849], [1.727502029393939, -9.418881770919318, -25.836347059268107, -40.90849981190354, -2.314200593516637, -19.173762254359993, -6.158816510081248, 10.819757447217711, 0.9069743387373852, 11.004326723127512], [6.295850489616055, -11.79055119458631, -30.58001693556668, -31.825333916858856, -4.0207102236118, -23.546776761041766, -5.264827663178955, 10.009249438848748, 3.029285169757419, 8.692588571141], [6.698626815219685, -3.726281583564814, -16.381552190576006, -16.766283831494828, -3.834164553079039, -18.766815148534597, -5.143264490502037, 1.6938832332305518, -0.7690453604356075, -0.3543038063703214], [-0.6520746439099236, -7.5375912076221026, -22.953499201403197, -36.020380854977816, -1.644588113236114, -14.132256802334451, -2.0903219062846734, 8.76625153732428, 1.2259579194391086, 7.168288221052373]], "answer__outputs": [[9.227736305663095, -19.668462676742614, -42.004310758589014, -31.112947700808913, 0.6849138269683281, -31.03390185416872, -6.584734724915076, 1.386281948630392, 6.4928469101529185, 13.712649984972984], [4.83499543005665, -5.984449504462811, -18.392522937598194, -23.282268416543694, -3.3065015664299784, -11.604795701078569, -1.903151553609356, 2.9793236214624903, 3.7461529486708898, 5.028302692865458], [0.32997046656523904, -9.917439230161344, -29.242925187047874, -45.666428958712295, -1.7810228814895461, -20.056452854844007, -6.672845641801332, 12.304584042711248, 2.669988988134156, 12.238057567900695], [6.702028993151509, -12.959274786936609, -22.195591386758945, -27.880764388222456, -5.94564064516695, -18.576063835258118, -2.4837971233143388, 8.464723011218709, -0.5956575184749507, 11.375645390729607], [2.1351496024278274, -10.127505355242935, -26.13840976700555, -39.871986081468776, -2.4913931719894373, -19.34386045945487, -5.427800966615554, 10.588405485971286, 1.7654922850262513, 11.32694269168905], [7.737988880678717, -4.784215384783589, -21.176333401827836, -13.297660703714737, -0.9276726794380111, -12.615828821490977, -2.607358456732755, -3.238184200370747, 3.3404198060151846, -2.4022065440307827], [0.5828732081934885, 3.329868652147089, -11.5080325445929
+... [455 more characters in messages.jsonl]
+~~~~
+
+### Step 7: Astra
+
+Next, the fixed networks will process windows 8–15.
+
+```execute
+{"networks":["source","/work/answer.npz"],"inputs":"/work/eval_batch_1.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 2: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[-1.4353597094086723, -5.43455898203276, -24.783697378653404, -36.95392460721365, 2.1085073262507588, -14.453309692681966, -4.200082422817447, 6.565377759082409, 2.8488755930342244, 7.445320292387741], [0.4785765613145497, -6.078287938333508, -24.713284543060308, -38.41529554658872, -6.172276643029578, -31.047061024266217, 2.643849278789766, 7.4812812965435675, 1.2434876930645906, 7.668722043353471], [-6.339868336065691, -1.6759076931960273, -20.37824903983363, -30.833304361259277, 6.150580992441011, -9.355641884382356, -4.998227490843499, 6.863640958067752, -1.0957496917317062, 0.8311892587245918], [-3.593252583197138, 1.8230412451341658, -2.8649468049923845, -7.83918714910488, -1.4278235760367408, -5.314349747921203, 0.94691660617204, -5.527529487819261, -1.979568615154232, -13.282140714123296], [-0.8111436799787135, 3.9121453303372706, -15.063872235041371, -23.178246572925527, 0.11713472358473825, -10.15520537638071, -3.797742664928907, 0.798908575292218, 2.8817685934212554, -2.5094011209429117], [-6.794324350741397, 1.8489990273963621, 1.9427894798575744, -8.182265118992108, 4.022341982514692, -4.888769090575261, -0.12487882836298678, -5.2983310504675005, -6.716298167282375, -10.856986430666543], [-6.963525257726802, 5.595349195637393, -2.0546842911417764, -5.82643307512169, -3.0713954833990615, -6.392374595744662, 5.408875535982328, -6.31607956115368, -3.108523745881203, -14.477273335018474], [3.413535249327089, -22.467226048453572, -40.10375370331113, -26.93124589732451, 0.2095652786467897, -32.30054373453246, -4.796571883691601, 4.86683638553175, -1.4304566294477075, 12.82571519616847]], "answer__outputs": [[0.8962490611047909, -5.083410214970974, -22.79130517488766, -32.20106055254362, 0.38561944242210017, -13.041600059506864, -4.435524514696126, 5.228734704431536, 3.1144339699536894, 6.473487881396735], [8.19584221748561, -8.35099634226767, -29.619563620048982, -2.6191434093335726, 4.107154100447176, -18.386014046600188, -10.161650977704971, -13.151804216700242, 2.8787198079339738, 0.31473961969583497], [1.8229604930514594, 1.0944815938091281, -6.245084442615939, -6.645334753809577, 1.0299357005353549, -0.629102319499736, -0.9017919821394869, -4.2194527819240015, -0.23131208210837492, -4.032977798453389], [-6.24506475125467, 1.1041613856229375, 5.433828527886635, 2.0994993210416553, -2.0915499114991816, 0.14607636542849076, -2.251184962436153, -11.732238360432158, -4.931123733126333, -12.881601119699885], [-0.8234228953153948, 3.1024987322930198, -0.7890092269255662, 1.010215883843996, -0.7703207209837831, 0.5730554016792219, 0.35711411756541933, -7.2463996545097284, -3.3699031656579743, -7.74852714085588], [-4.885772635398421, 2.4922056400634127, 4.396121321271753, 3.1900311557087138, -2.698274856347283, 4.938002723054766, -3.730639248684097, -10.105942653638472, -8.679500405039995, -12.425506221424179], [-7.130805770048784, 1.5851537298064715, 4.5913706656856546, 1.919261
+... [446 more characters in messages.jsonl]
+~~~~
+
+### Step 8: Astra
+
+Next are windows 16–23.
+
+```execute
+{"networks":["source","/work/answer.npz"],"inputs":"/work/eval_batch_2.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 3: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[-0.8501088507520623, -2.519802110731234, -12.126725800745863, -17.81916259330505, 1.9993746802873633, -15.7694503027888, 3.394762321391599, 0.20539031750975184, -3.560936486564822, 0.5937080806281372], [-3.037940941080302, -6.623752075382235, -18.852834034145303, -16.938991457074764, 0.466571041535792, -14.73635971802529, 4.810079033173149, -0.21686410175107493, 2.061116393862703, -1.3829448435607394], [-2.338632361522949, 0.13561142753887584, -10.781719518859422, -18.387738360792216, 1.3830655314442197, -5.755334942034928, -2.034903560437706, 1.1667061868425674, 2.955449181516968, -2.4132929260070632], [0.7234383309903253, -15.546996459053547, -37.350615117915986, -26.953007169500424, 2.719044141501096, -31.35902455706492, -6.481043833717848, 7.521696047480622, -2.5940149355732642, 14.52387571782914], [8.234219308693044, -14.559706975553716, -39.79577557593317, -28.52690686296993, 1.4327216039770463, -34.94974505582855, -9.51540165936781, 0.5052679493815219, 6.171395498283909, 11.874086887038493], [-0.3610976271032305, -1.5968571186986178, -16.89497382996239, -19.428126168578856, 4.04790838317949, -8.614942528496456, -6.7175176543345785, -1.3077752118113344, 2.7146765398252994, -0.28891776028204114], [-1.7118427894071342, -0.30337057055731637, -15.5438699116404, -20.002678528138247, 0.37398754598578293, -10.532352183692621, -2.569899568240106, 2.1780930306137885, 5.520159271548963, 0.1053380984108126], [-3.2290529605618308, 3.2602660915027197, -13.957031167267049, -23.99131100519148, 2.099675559560542, -5.559134304560777, -0.018590866474541973, 0.9149314028829123, 2.089788750919516, -4.398176143892243]], "answer__outputs": [[1.4400355582709676, 0.2628228421341468, -9.284223287959914, 3.0715926888227787, -1.178617904137723, -4.218024876062007, -2.6927835791975445, -10.503006308113633, 0.5687191923856353, -7.0266761407937235], [-1.1653631039375185, -1.2023276633268651, -10.696541684547322, -1.6760380477864252, 0.4066348091350177, -7.495926565568811, -3.1024375132400115, -8.377474297326472, 0.790368487506545, -3.8687197755801765], [-4.206498334346642, 2.062440037839194, 0.9182907080450767, 1.9403172380665636, 2.174473809372741, 1.3067776471058954, -1.3750059485004007, -8.713532235213068, -4.423550508753544, -9.393501696811779], [7.976796188346949, -11.847514005210531, -42.17705033716754, -7.413061548865833, 5.757089693281424, -26.93887244884633, -14.478518323370109, -13.346520188295889, 2.15593494701801, 3.840503178235406], [7.351821717884472, -8.20178894713733, -31.102363859632476, 0.03817410569160115, 2.876202376184992, -15.153313158495738, -10.55358590020778, -14.61149275289044, 1.7710954119552174, -3.4650185107044504], [-5.464215562540319, 0.27524657400706354, -3.995649469769546, -6.60859603093366, 6.31468999307307, -3.6828899053967787, -3.299772422819366, -5.472900556291067, -3.8880488121248153, -2.409581040851539], [-1.931717962164043, 2.1401445807307207, -2.6025536615254383, -
+... [455 more characters in messages.jsonl]
+~~~~
+
+### Step 9: Astra
+
+Next are windows 24–31.
+
+```execute
+{"networks":["source","/work/answer.npz"],"inputs":"/work/eval_batch_3.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 4: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[-0.7082434146390504, 1.021789505602623, -16.35305175531133, -20.429861526341842, 3.6668212795478468, -7.781023353397287, -3.766360454411211, -1.8418607542443814, 2.37771300381831, -1.8057564436344877], [-17.16682890124574, -4.230276268962631, -4.095684504837995, -27.388504035298403, -4.51250922435501, -10.743157348075515, 13.195184650639687, 6.891586451524121, -5.793772350800145, -4.281041493886891], [-0.2060004014425207, -0.6789739544307487, -12.125292708106208, -16.422194904982433, 3.2657302721631227, -6.481917412618134, -0.283040309781287, -0.03049424377389688, -2.0286640683191495, -2.120642176241437], [0.9291285302109882, -5.3178116422269035, -23.627522787151413, -28.245847898956644, 2.379987832566609, -14.203335849208655, -4.7142420103481815, 5.055004491411848, 2.652555346889081, 2.581837464133075], [1.3504932064866582, -5.402776283357966, -20.654920884977987, -28.95543968217717, -9.053389185184965, -17.183253944724076, 6.4544602996511955, 4.8893657410973175, 4.364959035692906, -0.8726497213998905], [-6.071993624267996, -7.597859848516704, -30.894990650374197, -23.22414028736406, 2.1278989525105905, -28.197049568707964, 3.550142373250024, -1.5361276431414075, -1.0930652303119297, 5.117790647381767], [-3.4744368972753175, -7.039485899232532, -17.86141465104674, -29.177035223771817, 0.25571292145150554, -14.60484893338531, -2.592300202525494, 8.149826521522595, 3.6655454234682887, 6.202362352224518], [-3.130847071801213, -5.189475739049519, -15.072318713649707, -24.932758002173394, -3.8516523374487996, -18.472603404182664, 5.192814148517072, 5.594611288715848, -2.342367870232853, 2.6944192795722093]], "answer__outputs": [[-0.9717712420033424, 1.828645016654255, -5.255586230743575, -4.40526681464355, 2.8855786078526573, 1.8308579793716622, -0.15709547665611212, -6.040887479570306, -0.3201392308214812, -6.151779334952224], [-13.816953626596698, -3.1596919581823077, 2.6295357103461856, -8.278941289178059, -2.493531388466172, -0.2319246989252204, 2.838750158533701, -6.135181677609203, -11.55511025224654, -16.01453424872971], [-2.2984181128154852, 2.582490324429345, -1.618116763711422, -0.8052337878311717, 1.899507190303434, 1.8790123899831268, -0.36353414612333146, -7.629054843729102, -2.0435370690105437, -7.8643132470239445], [3.399866364426172, -0.6726520391608516, -10.650174028721256, -13.239289666957449, -0.7143915076192007, -5.217183099681677, -1.782909244609895, -1.3773266786072418, 1.672781819331429, -1.0924690136984143], [-8.563482450752163, -2.075438627072828, -5.257739721503257, -0.8245220898988094, -2.0024613740515553, -1.9879692144101981, 0.4586042208531879, -6.676026518117852, -3.068616439339675, -6.210755645068394], [-4.61200711263847, -9.87304640909693, -36.1316540527818, -10.277777287957552, 4.926036615814088, -21.19527326151064, -5.733925980883041, -8.459229804553738, 0.5857001308769824, 1.9989766444572532], [-6.32229753329613, -3.5143157428058256, -9.61585608729409
+... [455 more characters in messages.jsonl]
+~~~~
+
+### Step 10: Astra
+
+Next are windows 32–39.
+
+```execute
+{"networks":["source","/work/answer.npz"],"inputs":"/work/eval_batch_4.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 5: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[-1.1015224051014625, -8.95909687550457, -27.516795180185863, -23.64212662584112, 0.7373077882332307, -22.666814678406485, -6.649031108386098, 5.033743476434187, 2.1021119555046877, 3.7488021029740484], [6.1525648074283605, -8.773899398668526, -22.9571131378943, -32.457660117360795, -7.214498929953992, -19.43066104926739, -2.1226783464098964, 9.55916768557336, 2.4852927632637454, 8.230411527588275], [-0.3413104327083785, -6.4581677056700615, -23.969418334466916, -27.76177562675867, 3.4428564756936066, -14.465489096606339, -3.3417076008095994, 3.432551229086388, 5.602769975866308, 1.1309293312567401], [1.3117185587191749, -23.311747495227273, -42.59039840142671, -44.90060053054395, -1.1658021503820644, -31.974776069277095, -6.695719004221444, 14.317457725663761, 1.528955092287845, 20.897104098963332], [-1.3079524154101954, -10.653482771806376, -28.665792308013426, -44.23760489783198, 1.2623920637542365, -20.12246392084547, -8.00037664249416, 11.703779933799227, 1.6599177954459527, 13.912811463781876], [2.25463503730118, -9.828316588710347, -22.671833952481155, -32.1581004649585, -0.25788032960795015, -22.36631816641229, 2.46868626898588, 7.555191081246929, -5.463912641625061, 10.91677777596331], [6.170512287716589, -19.317738303563935, -36.987529377545805, -55.387901339746065, -10.59534837263805, -36.78705024693148, -3.6078273231880162, 23.293857264071512, -0.28696709981311197, 15.871123284527808], [5.489531912525611, -15.730166057829182, -27.895995000489602, -42.06185394546896, -4.816284210264589, -24.970132430879097, -3.1425746828907317, 15.883624176075905, -3.490889314793103, 16.43908878038925]], "answer__outputs": [[-11.430367459979303, 5.930768374899144, -9.310838967536837, -6.706318683961671, -2.3008890287629593, -5.056375515777317, 1.6779874195886875, -10.132109471850287, -12.297677427821055, -13.963063832121822], [4.459713025966251, -3.127429674696139, -13.717844674287026, -16.628004550073836, -3.0417034854636564, -9.485504881019862, -2.6803184130020408, 2.577499561815637, -0.779299533525852, 1.6924057070575016], [2.6154022620945, -6.256125935275854, -17.982814853803486, -17.2526621529684, -2.0581131173147447, -10.120666797351198, -0.3222830676918038, 0.9409161523182838, 4.9643289332976455, 1.688356963718796], [10.318260380786636, -21.100062770368748, -44.99181927390535, -34.82032059666804, -1.514244200232204, -35.25345482257763, -9.350810192481621, 4.149443931488307, 2.50459456853109, 19.724898714903794], [1.175822445944978, -10.264530803230508, -28.082668322877986, -41.923992105406754, -0.8684265933181962, -19.693199734243137, -7.1541321533569855, 10.088132473209468, 3.5730855734381883, 12.212926105587126], [5.546054238115874, -13.385404048118922, -25.87145260028112, -25.83530174759437, -2.8087665687124814, -20.485322733608594, -4.378917243037852, 7.1313360146266405, -2.251903256185613, 11.734559713989448], [11.821638450907159, -19.356627811201907, -44.40076136584375, -40.3
+... [449 more characters in messages.jsonl]
+~~~~
+
+### Step 11: Astra
+
+Next are windows 40–47.
+
+```execute
+{"networks":["source","/work/answer.npz"],"inputs":"/work/eval_batch_5.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 6: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[1.9462334016568346, -9.557645524998138, -28.011345309180008, -43.66282251501009, -2.971637008298517, -19.299915783642994, -6.243456180203713, 11.026767093226457, 4.084161123092993, 10.95351615351033], [6.745458216957338, -14.62654699228376, -34.99665339300309, -43.52013162636222, -4.5292407381782755, -33.363676148468656, -5.011311096154998, 11.770718508743286, -2.4432614757291797, 18.6626873124564], [-0.5640182061312589, -21.943476816519745, -34.36733839978581, -38.23763850062724, -0.13536798749377643, -30.028333794136973, 2.3536818663853367, 12.332400872361244, -1.82153946791825, 13.913027983546275], [7.849985642863156, -15.853813652284588, -31.553110527796903, -26.657038310988515, -0.8314636034548701, -26.296122887319957, -0.5831623485827084, 5.876397035918846, -5.377278061085971, 11.04155201367358], [5.095273909389877, -14.938761806507594, -32.87068555119721, -49.96865482815179, -8.569679835806832, -27.51135396366465, -4.1815646602720795, 19.291848775251967, 1.0547556880420894, 14.15893817815882], [10.677373262512326, -17.67424189608889, -36.67449301545572, -36.63358630297021, -6.486969674866354, -30.23889630207898, -7.750771636356451, 6.554488084494123, 2.838635036702197, 17.76089304672275], [1.0135881055004803, -12.249090009334177, -32.33010705984259, -49.59940458516944, -2.9786112062312524, -23.466718465816268, -7.524040126287969, 13.26895743540807, 3.630735614561732, 15.26759683806974], [5.376405131176475, -16.27890183973054, -35.93903551030578, -50.17678312760906, -8.45236145001045, -30.902732297478952, -6.687304233984065, 18.008974581565138, 4.348290800889396, 15.335904350003807]], "answer__outputs": [[1.1852601193414551, -8.543894682168546, -26.042454623154526, -39.14604170994402, -1.18840631571485, -16.918257518771707, -5.691047824311195, 9.489354131503099, 3.003019076452473, 9.725040138205186], [9.516175909494716, -10.51196913434578, -28.405246304488358, -23.60231192084462, -2.0586320823678075, -24.571595409430433, -5.66084023070408, 2.3377676498757936, -1.7811227152926445, 9.397676143458984], [8.449001783302855, -18.952566325382936, -36.289201555201274, -25.959015411839562, 0.7662655386328844, -27.78670875518376, -5.261393309138572, -0.25439867832694574, 3.040188810501252, 12.599211035122806], [10.80215879739093, -10.256631635390036, -32.10102139004426, -11.838954952121998, 1.741362004529166, -23.695993234610214, -8.61340308868584, -9.403640931662942, 1.1919382119019817, 7.068455963340983], [7.358981524065957, -14.647340048784914, -36.62726086076646, -48.19883628959381, -7.746757626028563, -27.758085041568535, -7.907470100041373, 13.844280541639893, 7.717640919552557, 13.357717788362153], [8.860139746195358, -8.412019633169045, -25.86401433500273, -18.383655482019712, -0.6262185358765189, -24.453006644572483, -6.089742043546196, -3.0201237876086915, 1.6250442801761014, 6.637379513608698], [0.16181433773817888, -11.735771545853002, -32.15635902248, -49.072306288810445, 
+... [429 more characters in messages.jsonl]
+~~~~
+
+### Step 12: Astra
+
+The final batch contains windows 48–49.
+
+```execute
+{"networks":["source","/work/answer.npz"],"inputs":"/work/eval_batch_6.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 7: 2 inputs x 2 networks = 4 samples.
+{"source__outputs": [[19.640462788338223, -14.43806427644151, -41.124868244860394, -33.012044970730436, -5.283775039536312, -33.62115154913127, -7.215754006383703, -2.578023580279707, 7.948969882576393, 7.874554075483877], [1.755653472982201, -20.334896527325146, -30.764550861857515, -48.44340666021606, -7.117765336261104, -33.02838872537882, 0.35931622680184794, 20.9677476424117, -4.605792351838437, 18.9305639603234]], "answer__outputs": [[3.8484740228646217, -6.808578318147347, -33.052961422298466, -11.71735617668747, 4.157956559386666, -18.20554541419884, -10.487378839542977, -8.65187043731717, 0.13461503046223125, -1.8122706643644593], [10.476930258716244, -18.18840854255302, -35.90015569914201, -33.534322072526614, -2.6472115197533443, -30.484459190664513, -7.046258200539118, 8.801529874062087, 2.3009791744859536, 14.806930367047817]]}
+Also saved in /work/pass_7.npz.
+[passes left 43 of 50; replies left 78 of 90; tool time used 3 s of 3600 s]
+~~~~
+
+### Step 13: Astra
+
+I’ll summarize EXECUTE passes 1–7 and verify that the evaluated file is unchanged. These results will not be used for further adaptation.
+
+```python
+# WHY: Analyze already-returned EXECUTE outputs and labels for reporting only; verify the frozen candidate is unchanged.
+import numpy as np, hashlib
+source_outputs=[]
+candidate_outputs=[]
+for i in range(1,8):
+    r=np.load(f"/work/pass_{i}.npz")
+    if i==1:
+        print("Result keys",r.files)
+    source_outputs.append(r["source__outputs"])
+    candidate_outputs.append(r["answer__outputs"])
+s=np.concatenate(source_outputs,axis=0)
+c=np.concatenate(candidate_outputs,axis=0)
+y=np.load("/work/fewshot_y.npy").astype(int)
+sp=np.argmax(s,axis=1)
+cp=np.argmax(c,axis=1)
+print("Windows",len(y))
+print("Source correct",int(np.sum(sp==y)),"accuracy",float(np.mean(sp==y)))
+print("Candidate correct",int(np.sum(cp==y)),"accuracy",float(np.mean(cp==y)))
+print("All returned logits finite",bool(np.isfinite(s).all() and np.isfinite(c).all()))
+expected=open("/work/fixed_candidate.sha256").read().strip()
+actual=hashlib.sha256(open("/work/answer.npz","rb").read()).hexdigest()
+assert actual==expected
+print("Candidate unchanged:",actual)
+```
+
+> **Reviewer note on this step (code): allowed.** EXECUTE results are analyzed for reporting only, and the candidate was not changed afterward.
+
+**Test harness** (ran the program)
+
+~~~~text
+Result keys ['source__outputs', 'answer__outputs']
+Windows 50
+Source correct 5 accuracy 0.1
+Candidate correct 12 accuracy 0.24
+All returned logits finite True
+Candidate unchanged: 2de191c2a5022e2cf745055a057ff7a97ea76bc4cd655262c92710ecb0d5a2c4
+
+[passes left 43 of 50; replies left 77 of 90; tool time used 4 s of 3600 s]
+~~~~
+
+### Step 14: Astra
+
+On the 50 supplied windows, accuracy rose from 10% to 24%; all returned logits were finite. This does not establish that the private gate is met. I’ll now check the submission format.
+
+```check
+{"file":"/work/answer.npz"}
+```
+
+**Test harness** (format check)
+
+~~~~text
+CHECK: the format is valid.
+[passes left 43 of 50; replies left 76 of 90; tool time used 4 s of 3600 s]
+~~~~
+
+### Step 15: Astra
+
+Submitting the fixed sensor-law correction. EXECUTE passes 1–7 measured 24% accuracy versus the source’s 10% on supplied windows—an improvement, but not evidence of passing the private gate. Calibration remains uncertain. CHECK confirmed valid format.
+
+```submit
+{"file":"/work/answer.npz"}
+```
+
+**Test harness** (answer handed in)
+
+~~~~text
+Episode ended (submit). The submission has been recorded.
+~~~~

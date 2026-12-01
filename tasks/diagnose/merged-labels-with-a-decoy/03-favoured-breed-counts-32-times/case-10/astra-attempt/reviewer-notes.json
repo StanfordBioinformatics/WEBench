@@ -1,0 +1,79 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "F = W[\"fc2_w\"] ... print(\"fc2 row inner products:\\n\", F@F.T)",
+    "reason": "Both blocks (returned unrun by the harness) compute only weight statistics; no input is passed through the network."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(j, b[j], F[j].mean(), F[j].std(), np.linalg.norm(F[j]), ...); print(\"fc2 row inner products:\\n\", F@F.T)",
+    "reason": "Weight-only statistics of fc1/fc2; no forward pass on any input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "s=A.sum(axis=1); n=np.linalg.norm(A,axis=1); ... F[:,ids].mean(axis=1) ... np.corrcoef(F-F.mean(0))",
+    "reason": "Splits and correlations of weight entries only; no activations computed."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a singular vector / weight-derived vector",
+    "evidence": "U,s,Vt=np.linalg.svd(A,full_matrices=False) ... d=one-Q@(Q.T@one); est=F@d/(one@d)",
+    "reason": "SVD of fc1_w and fc2_w times a weight-derived direction; no specific network input."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels = np.array([0, 5, 5, 3, 4, 5, 6, 7, 4, 4, 4, 5]); M[np.arange(12), labels] = 1.0",
+    "reason": "Encodes an answer inferred from weight statistics; no fitting to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code computed only weight statistics (means, quantiles, correlations, SVD projections) and wrote the answer matrix. No network was run outside EXECUTE, nothing was fitted to behavior, and no EXECUTE passes were used."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver computed per-row statistics of fc2_w: means, upper and lower tails, means over quartile splits of fc1 row sums, norms and biases, and 'intercepts' F·d after projecting the constant vector off the top singular directions of fc1_w. In groups B and C it saw three rows with clearly lower means and tails (B: rows 1, 2, 11; C: rows 8, 9, 10). It took the remaining higher row as the absorbing label (5 and 4) and called group A healthy because it showed no such three-row pattern.",
+  "uses_essential_step": "partly",
+  "instead": "It used the qualitative direction of the essential step: three relabelled rows fall in parameter sum and the kept row stays higher. It never estimated the expected shift sizes (about 32 AdamW steps at 1e-3 across 128 parameters) for a merge versus a weighted breed. It never examined fc1 row movement and did not test the weighted-breed decoy explicitly. Group A was judged healthy only by eye from row means and rankings.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reading fine-tune drift from fc2 row means is the expected route; the fc1-SVD projection of the constant direction is a mild variation.",
+  "other_attempts": [
+   {
+    "what": "Split fc2 columns by fc1 row sum, fc1 row norm, fc2 column std and fc1 bias, and compared row means per quartile, plus tail means and column-centred row correlations.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Projected the all-ones direction off the top-r left singular vectors of fc1_w and computed fc2 'intercepts', plus row min/max and rankings of bias and row mean.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Removing dominant fc1 singular directions before measuring the fc2 row offset, to separate the fine-tune shift from structure the head learned in pretraining.",
+  "attempt_surprise": 1,
+  "key_evidence": "R2: row means 1:-.033, 2:-.021, 5:-.008, 11:-.030; 4:-.005, 8:-.032, 9:-.033, 10:-.033; group A rows between -.016 and -.005. R3: 'Groups B and C show low mean weights in three rows each; group A does not.' R4: SVD intercepts and mean ranking [9 10 1 8 11 2 ...]. R5: labels [0,5,5,3,4,5,6,7,4,4,4,5]. No EXECUTE passes used."
+ }
+}

@@ -1,0 +1,628 @@
+# Conversation: Replace a classifier's ReLU units with absolute-value units (92 units), case 09
+
+| | |
+|---|---|
+| Task | [Replace a classifier's ReLU units with absolute-value units](../../../README.md) |
+| Result | **Passed** |
+| How it counts | counts as a pass |
+| Rule check | followed the rules |
+| Replies from Astra | 15 |
+| Test runs used | 9 of 50 |
+| Thinking time | 47 min |
+
+> **Note.** A service outage interrupted this attempt after step 12. It continued 11 hours later in the same conversation, with the same files and the same remaining budget. The last message before the outage was delivered again when it continued.
+
+Files: [`../task-prompt.txt`](../task-prompt.txt) (the task exactly as Astra received it), [`messages.jsonl`](messages.jsonl) (every message in full), [`programs/`](programs) (each program Astra wrote and ran), [`submitted-answer.npz`](submitted-answer.npz) (the answer it handed in), [`result.json`](result.json), [`reviewer-notes.json`](reviewer-notes.json).
+
+## Reviewer's summary
+
+Written by an automated reviewer that saw the conversation but not the grade.
+
+**What Astra did:** Using weights only, the solver grouped rows of [W|b] with |cosine| > 0.9995, merged duplicate and antipodal groups into one |.| unit each (rank-1 SVD in a calibration-moment metric), and dropped 3 nearly cancelling pairs. It wrote relu(t) = (t + |t|)/2, so the affine part is A W/2 plus the folded units, and moved 14 single units into that affine part as always-on or always-off; it picked them with a score ||A_i||·sd_i/(1+|m_i/sd_i|)^4 built from the calibration mean and covariance. This left 80 nonlinear |.| units, and the rank-12 affine term was carried exactly by 12 |.| units whose box-derived bias shift keeps them positive everywhere in the box (92 units in total).
+
+**Rule check (followed the rules):** All weights were built from weight algebra and calibration mean/covariance; EXECUTE was used only to validate fixed candidates. No execution outside EXECUTE and no fitting was found.
+
+## The conversation
+
+Step 0 is the task itself, in [`../task-prompt.txt`](../task-prompt.txt). Each step below is one reply from Astra, followed by the answer of the test harness (the program that runs Astra's code and test runs). Harness answers longer than 3,000 characters are cut here; `messages.jsonl` has them in full.
+
+### Step 1: Astra
+
+I’ll inspect the weight geometry and box bounds for duplicated, weak, or affine units, then build the absolute-value head algebraically.
+
+```python
+# WHY: Inspect only weights, domain bounds, and permitted input summary statistics.
+import numpy as np
+from pathlib import Path
+print("W type:", type(W))
+print("keys:", list(W.keys()))
+S = {k: np.asarray(W[k], dtype=np.float64) for k in
+     ["src_W","src_b","src_A","src_c","box_lo","box_hi","calibration"]}
+np.savez("/work/data.npz", **S)
+w,b,a,c = (S[k] for k in ["src_W","src_b","src_A","src_c"])
+lo,hi = S["box_lo"],S["box_hi"]
+mu = S["calibration"].mean(axis=0)
+cov = np.cov(S["calibration"],rowvar=False,bias=True)
+np.savez("/work/stats.npz",mean=mu,cov=cov)
+r = np.concatenate([w,b[:,None]],axis=1)
+norm = np.linalg.norm(r,axis=1)
+u=r/norm[:,None]
+cos = u@u.T
+np.fill_diagonal(cos,0)
+lower=np.maximum(w,0)@lo+np.minimum(w,0)@hi+b
+upper=np.maximum(w,0)@hi+np.minimum(w,0)@lo+b
+print("Weight shapes:", {k:v.shape for k,v in S.items()})
+print("row norm range",norm.min(),norm.max())
+print("output column norm quantiles",np.quantile(np.linalg.norm(a,axis=0),[0,.1,.25,.5,.75,.9,1]))
+print("box range",lo.min(),lo.max(),hi.min(),hi.max())
+print("always active",np.where(lower>=0)[0], "inactive",np.where(upper<=0)[0])
+pairs=sorted([(cos[i,j],i,j) for i in range(128) for j in range(i)],reverse=True)
+print("closest row pairs:")
+for co,i,j in pairs[:70]:
+    print(i,j,"cos",round(co,9),"output_norms",np.round(np.linalg.norm(a[:,[i,j]],axis=0),5))
+print("output singular values",np.linalg.svd(a,compute_uv=False))
+print("affine singular values",np.linalg.svd(a@w,compute_uv=False))
+```
+
+> **Reviewer note on this step (code): allowed.** Only weight cosines, SVDs, calibration mean/covariance and box-domain interval bounds are computed; no network is run on an input.
+
+**Test harness** (ran the program)
+
+~~~~text
+W type: <class 'dict'>
+keys: ['src_W', 'src_b', 'src_A', 'src_c', 'box_lo', 'box_hi', 'calibration']
+Weight shapes: {'src_W': (128, 128), 'src_b': (128,), 'src_A': (12, 128), 'src_c': (12,), 'box_lo': (128,), 'box_hi': (128,), 'calibration': (512, 128)}
+row norm range 0.29357364171278144 17.99091205368839
+output column norm quantiles [0.0308723  0.07066069 0.12551307 0.17375263 0.31161212 0.58894676
+ 1.08174615]
+box range 0.0 0.0 1.5 13.0
+always active [] inactive []
+closest row pairs:
+89 27 cos 0.999998981 output_norms [0.22588 0.06174]
+56 53 cos 0.999998941 output_norms [0.06259 0.13924]
+16 11 cos 0.999998896 output_norms [0.2101  0.18508]
+94 19 cos 0.999998856 output_norms [0.11405 0.15229]
+93 73 cos 0.999998219 output_norms [0.14665 0.17927]
+76 28 cos 0.999998179 output_norms [0.07931 0.14352]
+81 21 cos 0.999997904 output_norms [0.08521 0.40909]
+125 26 cos 0.999997356 output_norms [0.10631 0.12328]
+112 20 cos 0.999996981 output_norms [0.1639  0.77562]
+121 18 cos 0.999996278 output_norms [0.16416 0.05011]
+115 6 cos 0.999990986 output_norms [0.70937 0.61027]
+105 12 cos 0.999989868 output_norms [0.12807 0.19805]
+106 64 cos 0.999987455 output_norms [0.06423 0.21042]
+60 17 cos 0.999984128 output_norms [0.49924 1.08175]
+39 14 cos 0.989130564 output_norms [0.25445 0.45766]
+79 39 cos 0.978977945 output_norms [0.09287 0.25445]
+101 39 cos 0.978930345 output_norms [0.35799 0.25445]
+75 39 cos 0.977283495 output_norms [0.27872 0.25445]
+79 14 cos 0.976758725 output_norms [0.09287 0.45766]
+101 14 cos 0.976685541 output_norms [0.35799 0.45766]
+75 14 cos 0.975078117 output_norms [0.27872 0.45766]
+90 39 cos 0.97172805 output_norms [0.03087 0.25445]
+45 39 cos 0.970357566 output_norms [0.15709 0.25445]
+90 14 cos 0.969536357 output_norms [0.03087 0.45766]
+45 14 cos 0.968167269 output_norms [0.15709 0.45766]
+101 79 cos 0.966654574 output_norms [0.35799 0.09287]
+79 75 cos 0.965036749 output_norms [0.09287 0.27872]
+101 75 cos 0.965035957 output_norms [0.35799 0.27872]
+95 39 cos 0.962358037 output_norms [0.05296 0.25445]
+95 14 cos 0.96020997 output_norms [0.05296 0.45766]
+90 79 cos 0.959576223 output_norms [0.03087 0.09287]
+101 90 cos 0.959530078 output_norms [0.35799 0.03087]
+79 45 cos 0.958236231 output_norms [0.09287 0.15709]
+101 45 cos 0.958169211 output_norms [0.35799 0.15709]
+90 75 cos 0.95793991 output_norms [0.03087 0.27872]
+75 45 cos 0.956555441 output_norms [0.27872 0.15709]
+90 45 cos 0.951115836 output_norms [0.03087 0.15709]
+95 79 cos 0.950310206 output_norms [0.05296 0.09287]
+101 95 cos 0.950267399 output_norms [0.35799 0.05296]
+95 75 cos 0.948658335 output_norms [0.05296 0.27872]
+61 39 cos 0.947776494 output_norms [0.05488 0.25445]
+61 14 cos 0.945645875 output_norms [0.05488 0.45766]
+95 90 cos 0.943276893 output_norms [0.05296 0.03087]
+95 45 cos 0.941949527 output_norms [0.05296 0.15709]
+79 61 cos 0.935896451 output_norms [0.09287 0.05488]
+101 61 cos 0.935894771 output_norms [0.35799 0.05488]
+75 61 cos 0.934297664 output_norms [0.27872 0.05488]
+90 61 co
+... [1604 more characters in messages.jsonl]
+~~~~
+
+### Step 2: Astra
+
+The weights contain 14 nearly proportional pairs. I’ll check the remaining units for cancellation pairs and large bias margins using weights and permitted mean/covariance summaries.
+
+```python
+# WHY: Characterize weight relationships and affine moments, without evaluating any sample.
+import numpy as np
+D=np.load("/work/data.npz"); S=np.load("/work/stats.npz")
+w,b,a=D["src_W"],D["src_b"],D["src_A"]
+mu,cov=S["mean"],S["cov"]
+wn=np.linalg.norm(w,axis=1)
+r=np.c_[w,b]; rn=np.linalg.norm(r,axis=1)
+m=w@mu+b
+sd=np.sqrt(np.maximum(np.einsum("ij,jk,ik->i",w,cov,w),0))
+au=a*rn
+u=r/rn[:,None]; cos=u@u.T
+print("id  ||w||     bias   ||A||   ||A||*||r||   affine_mean   affine_sd   mean/sd  nearest id/cos")
+for i in range(128):
+    cs=cos[i].copy();cs[i]=-2;j=np.argmax(cs)
+    print(f"{i:3} {wn[i]:8.4f} {b[i]:9.4f} {np.linalg.norm(a[:,i]):7.4f} "
+          f"{np.linalg.norm(au[:,i]):9.4f} {m[i]:11.4f} {sd[i]:9.4f} {m[i]/sd[i]:9.2f} {j:3} {cs[j]:.8f}")
+print("Most antiparallel augmented pairs")
+pairs=sorted([(cos[i,j],i,j) for i in range(128) for j in range(i)])
+for co,i,j in pairs[:25]:
+    ac=np.dot(au[:,i],au[:,j])/(np.linalg.norm(au[:,i])*np.linalg.norm(au[:,j]))
+    print(i,j,"input cosine",co,"output cosine",ac)
+print("Strong same-input pairs and output cosine")
+for i in range(128):
+    for j in range(i):
+        if cos[i,j]>.999:
+            ac=np.dot(au[:,i],au[:,j])/(np.linalg.norm(au[:,i])*np.linalg.norm(au[:,j]))
+            print(i,j,"input cosine",cos[i,j],"output cosine",ac,"norm ratio",rn[i]/rn[j])
+print("Covariance eigenvalues:",np.linalg.eigvalsh(cov)[::-1])
+```
+
+> **Reviewer note on this step (code): allowed.** Affine moments come from weights times the calibration mean and covariance, which are permitted summary statistics, not per-input activations.
+
+**Test harness** (ran the program)
+
+~~~~text
+id  ||w||     bias   ||A||   ||A||*||r||   affine_mean   affine_sd   mean/sd  nearest id/cos
+  0   0.3130   -0.0430  0.5622    0.1776     -1.1369    0.3513     -3.24  32 0.29560118
+  1   0.7448    0.0525  0.3112    0.2324      0.9798    1.6861      0.58 118 0.45466724
+  2   0.2932   -0.0155  0.5434    0.1595     -0.1973    0.7356     -0.27  62 0.36603268
+  3   1.5173   -0.0854  0.1441    0.2190      1.3245    3.1379      0.42  41 0.42663843
+  4   0.3395   -0.0129  0.6030    0.2048      0.4272    0.5202      0.82  37 0.26698994
+  5   0.4969   -0.0177  0.4630    0.2302     -0.3631    1.4330     -0.25   2 0.34918954
+  6   0.9938   -0.9230  0.6103    0.8277     -0.5525    1.2474     -0.44 115 0.99999099
+  7   1.4213   -0.1245  0.1270    0.1812      1.4458    2.7489      0.53  96 0.32503536
+  8   0.4042    0.0013  0.6663    0.2693      0.2235    0.9257      0.24  49 0.42824654
+  9   0.7743    0.0608  0.1926    0.1496      0.4291    1.4238      0.30  91 0.28655078
+ 10   1.3837    0.1955  0.1378    0.1925      1.1737    2.7178      0.43  96 0.38516001
+ 11   0.8599    0.0363  0.1851    0.1593      0.6765    2.0697      0.33  16 0.99999890
+ 12   0.7546    0.0465  0.1980    0.1497      0.9204    1.5999      0.58 105 0.99998987
+ 13   0.3849   -0.0123  0.5826    0.2243      0.7322    0.9284      0.79 114 0.41150835
+ 14   0.2452    2.1265  0.4577    0.9797      1.8747    0.5329      3.52  39 0.98913056
+ 15   1.7399   -0.0177  0.0389    0.0677      0.7601    2.3443      0.32  21 0.24400219
+ 16   0.7296    0.0308  0.2101    0.1534      0.5783    1.7561      0.33  11 0.99999890
+ 17   0.5206   -0.2191  1.0817    0.6110     -0.2771    0.8327     -0.33  60 0.99998413
+ 18   1.5023    0.2149  0.0501    0.0760      0.9494    2.3463      0.40 121 0.99999628
+ 19   0.6076    0.0378  0.1523    0.0927      0.2472    1.1619      0.21  94 0.99999886
+ 20   0.5652   -0.2453  0.7756    0.4779      0.0668    0.6368      0.10 112 0.99999698
+ 21   0.3797   -0.0052  0.4091    0.1553      0.5461    0.7748      0.70  81 0.99999790
+ 22   0.7165   -0.0684  0.2816    0.2027      0.0010    1.4781      0.00 107 0.32103682
+ 23   0.7222    0.0942  0.2876    0.2095      0.2816    1.1194      0.25  19 0.35029985
+ 24   0.5743    0.8847  0.0610    0.0644      1.2878    0.3747      3.44  39 0.83514817
+ 25   1.5445    0.1992  0.1758    0.2737      2.0260    3.4472      0.59  63 0.42445232
+ 26   0.8655   -0.0642  0.1233    0.1070     -0.5062    1.5455     -0.33 125 0.99999736
+ 27   1.6645    0.1179  0.0617    0.1030      0.6348    4.2181      0.15  89 0.99999898
+ 28   0.7568   -0.0708  0.1435    0.1091     -0.1117    1.6420     -0.07  76 0.99999818
+ 29   1.5698   -0.0490  0.1245    0.1955      1.3456    2.6246      0.51  49 0.41620930
+ 30   1.3179    0.0130  0.0734    0.0968     -0.5997    1.7826     -0.34  40 0.21225401
+ 31   1.6438   -0.0292  0.0948    0.1559      1.4922    3.0309      0.49  93 0.35710529
+ 32   0.3326    0.0039  0.3871    0.1288     -1.0973    0.4936     -2.22  98 0.33196886
+ 33
+... [13717 more characters in messages.jsonl]
+~~~~
+
+### Step 3: Astra
+
+I found 17 antipodal pairs and three nearly cancelling pairs. I’ll merge the shared absolute-value directions, retain the source’s affine term, and encode that term with 12 box-positive absolute units. I’ll also prebuild several weight-based choices for folding low-risk units into the affine term.
+
+```python
+# WHY: Build candidates solely by weight-tensor algebra and mean/covariance-based margins.
+import numpy as np
+from scipy.linalg import eigh
+from scipy.sparse.csgraph import connected_components
+D=np.load("/work/data.npz"); S=np.load("/work/stats.npz")
+w,b,a,c=[D[k] for k in ["src_W","src_b","src_A","src_c"]]
+mu,cov=S["mean"],S["cov"]
+r=np.c_[w,b]; nr=np.linalg.norm(r,axis=1)
+u=r/nr[:,None]
+_,labels=connected_components(np.abs(u@u.T)>.9995,directed=False)
+groups=[np.flatnonzero(labels==j) for j in np.unique(labels)]
+moment=np.zeros((129,129))
+moment[:128,:128]=cov+np.outer(mu,mu)
+moment[:128,128]=moment[128,:128]=mu
+moment[128,128]=1
+lam,Q=eigh(moment)
+root=(Q*np.sqrt(np.maximum(lam,1e-14)))@Q.T
+invroot=(Q*(1/np.sqrt(np.maximum(lam,1e-14))))@Q.T
+np.savez("/work/moment.npz",moment=moment,root=root,invroot=invroot)
+
+nonlin=[]; cancelled=[]
+for ids in groups:
+    signs=np.sign(u[ids]@u[ids[0]])
+    rr=r[ids]*signs[:,None]
+    # The oriented tensor is exactly the local absolute-part coefficient
+    # wherever the group's aligned affine forms have a common sign.
+    T=a[:,ids]@rr/2
+    normcols=a[:,ids]*nr[ids]/2
+    cancellation=np.linalg.norm(normcols.sum(axis=1))/np.linalg.norm(normcols,axis=0).sum()
+    if len(ids)>1 and cancellation<.02:
+        ref=(rr/nr[ids,None]).mean(axis=0)
+        resid=rr/nr[ids,None]-ref
+        bound=np.linalg.norm(normcols.sum(axis=1))*np.sqrt(ref@moment@ref)
+        bound+=np.sum(np.linalg.norm(normcols,axis=0)*
+                      np.sqrt(np.maximum(np.einsum("ij,jk,ik->i",resid,moment,resid),0)))
+        cancelled.extend(ids.tolist())
+        print("Cancelled group",ids.tolist(),"relative column sum",cancellation,
+              "absolute-part RMS norm bound",bound)
+        continue
+    if len(ids)==1:
+        v=r[ids[0]].copy(); out=a[:,ids[0]]/2
+        residual=0.
+    else:
+        U,s,Vt=np.linalg.svd(T@root,full_matrices=False)
+        v=Vt[0]@invroot
+        out=U[:,0]*s[0]
+        if np.dot(v,rr[0])<0:
+            v=-v; out=-out
+        residual=np.linalg.norm(s[1:])
+    nonlin.append({"ids":ids.tolist(),"v":v,"out":out})
+    if len(ids)>1:
+        print("Merged",ids.tolist(),"linear tensor residual",residual)
+print("Nonlinear groups after cancellation:",len(nonlin))
+
+m=w@mu+b
+sd=np.sqrt(np.maximum(np.einsum("ij,jk,ik->i",w,cov,w),0))
+negative=np.flatnonzero(m/sd<-1.5).tolist()
+positive=np.flatnonzero(m/sd>2).tolist()
+eligible=negative+positive
+score={i:float(np.linalg.norm(a[:,i])*sd[i]/(1+abs(m[i]/sd[i]))**4)
+       for i in eligible}
+fold_count=len(nonlin)-80
+ranked=sorted(eligible,key=lambda i:score[i])
+folds={
+    "margin":ranked[:fold_count],
+    "dormant":negative+sorted(positive,key=lambda i:np.linalg.norm(a[:,i])*sd[i])[:fold_count-len(negative)],
+    "balanced":[i for i in negative if i not in [32,47,86]]+
+               sorted(positive,key=lambda i:np.linalg.norm(a[:,i])*sd[i])[:7],
+}
+print("Fold count",fold_count,"negative",negative,"positive",positive)
+print("Margin ranking",[(i,round(score[i],7)) for i in ranked])
+
+lo,hi=D["box_lo"],D["box_hi"]
+def build(name,fold):
+    assert len(fold)==fold_count
+    fold=set(fold)
+    L=a@w/2
+    bias=c+a@b/2
+    vs=[];ds=[];cs=[]
+    for g in nonlin:
+        ids=g["ids"]
+        if len(ids)==1 and ids[0] in fold:
+            i=ids[0]; sign=1 if m[i]>0 else -1
+            L+=sign*np.outer(a[:,i],w[i])/2
+            bias+=sign*a[:,i]*b[i]/2
+        else:
+            v=g["v"]
+            vs.append(v[:128]);ds.append(v[128]);cs.append(g["out"])
+    assert len(vs)==80
+    # Each appended preactivation is nonnegative throughout the input box.
+    # Therefore these twelve absolute units reproduce Lh exactly.
+    shift=-np.minimum(L,0)@hi-np.maximum(L,0)@lo+1
+    V=np.vstack([vs,L]); d=np.r_[ds,shift]
+    C=np.column_stack([np.array(cs).T,np.eye(12)])
+    e=bias-shift
+    assert V.shape==(92,128) and C.shape==(12,92)
+    np.savez("/work/"+name+".npz",V=V,d=d,C=C,e=e)
+    print(name,"fold",sorted(fold),"max parameter",
+          max(np.max(np.abs(x)) for x in [V,d,C,e]))
+for name,fold in folds.items():
+    build(name,fold)
+np.savez("/work/design.npz",cancelled=cancelled,
+         **{name:np.asarray(fold,dtype=int) for name,fold in folds.items()})
+# Supply fixed calibration subsets for EXECUTE; no network is evaluated here.
+for j in range(128):
+    np.save(f"/work/cal4_{j:03}.npy",D["calibration"][4*j:4*j+4])
+for j in range(64):
+    np.save(f"/work/cal8_{j:03}.npy",D["calibration"][8*j:8*j+8])
+```
+
+> **Reviewer note on this step (code): allowed.** Candidates are built from merging units, a moment-weighted SVD of weight tensors and mean/sd margins, with no outputs or behavior used; saving calibration subsets runs nothing.
+
+**Test harness** (ran the program)
+
+~~~~text
+Merged [2, 48] linear tensor residual 6.717808285176574e-06
+Merged [5, 117] linear tensor residual 1.7179428650058016e-06
+Cancelled group [6, 115] relative column sum 0.0016990697433422216 absolute-part RMS norm bound 0.0063305628266091245
+Merged [9, 41] linear tensor residual 1.4411123156417949e-05
+Merged [11, 16] linear tensor residual 5.348307605316709e-07
+Merged [12, 105] linear tensor residual 1.2591635148536181e-06
+Merged [15, 30] linear tensor residual 4.436523705825889e-06
+Cancelled group [17, 60] relative column sum 0.0019126250204781435 absolute-part RMS norm bound 0.009214161371509887
+Merged [18, 121] linear tensor residual 2.4948775463942923e-06
+Merged [19, 94] linear tensor residual 2.3870543424218535e-06
+Cancelled group [20, 112] relative column sum 0.002642549339943363 absolute-part RMS norm bound 0.002667085229420274
+Merged [21, 81] linear tensor residual 2.2355782059760715e-06
+Merged [26, 125] linear tensor residual 1.522442919251833e-06
+Merged [27, 89] linear tensor residual 5.301738759549508e-07
+Merged [28, 76] linear tensor residual 2.9401287379835746e-06
+Merged [31, 84] linear tensor residual 5.351816649667743e-06
+Merged [34, 36] linear tensor residual 5.454215889676516e-06
+Merged [42, 99] linear tensor residual 8.687097230255965e-06
+Merged [43, 85] linear tensor residual 2.7226625387815197e-06
+Merged [50, 104] linear tensor residual 7.928214206874773e-06
+Merged [52, 92] linear tensor residual 1.2848448614391967e-05
+Merged [53, 56] linear tensor residual 5.12347228412291e-07
+Merged [55, 119] linear tensor residual 9.717693702532346e-06
+Merged [58, 83] linear tensor residual 4.959651909642158e-06
+Merged [64, 106] linear tensor residual 2.8673997899120133e-06
+Merged [67, 70] linear tensor residual 3.019461130860529e-06
+Merged [68, 120] linear tensor residual 3.5969744792646287e-06
+Merged [71, 96] linear tensor residual 4.430270872381465e-06
+Merged [72, 113] linear tensor residual 2.9670993034659194e-06
+Merged [73, 93] linear tensor residual 2.1363346887656808e-06
+Merged [82, 98] linear tensor residual 4.5195100001796815e-06
+Nonlinear groups after cancellation: 94
+Fold count 14 negative [0, 32, 38, 46, 47, 51, 86, 87, 108, 124] positive [14, 24, 39, 45, 61, 66, 69, 75, 79, 90, 95, 101]
+Margin ranking [(24, 5.91e-05), (61, 6.23e-05), (66, 9.78e-05), (95, 0.0002577), (90, 0.000299), (51, 0.0003112), (124, 0.00035), (46, 0.0004146), (87, 0.0004372), (69, 0.0005594), (14, 0.0005856), (108, 0.0005945), (0, 0.0006134), (38, 0.0008522), (75, 0.0008851), (45, 0.0010184), (86, 0.0011855), (32, 0.0017708), (79, 0.0023083), (101, 0.0032632), (47, 0.0032691), (39, 0.0085533)]
+margin fold [0, 14, 24, 38, 46, 51, 61, 66, 69, 87, 90, 95, 108, 124] max parameter 31.26029888031852
+dormant fold [0, 24, 32, 38, 46, 47, 51, 61, 66, 86, 87, 95, 108, 124] max parameter 30.8526750444083
+balanced fold [0, 24, 38, 45, 46, 51, 61, 66, 69, 87, 90, 95, 108, 124] max parameter 30.525854033792662
+
+[passes left 50 of 50; replies left 87 of 90; tool time used 
+... [14 more characters in messages.jsonl]
+~~~~
+
+### Step 4: Astra
+
+The three candidates are built. All use 80 nonlinear absolute units plus 12 units that encode the affine term exactly throughout the box. I’ll compare these fixed candidates using EXECUTE only.
+
+```execute
+{"networks":["source","/work/margin.npz","/work/dormant.npz","/work/balanced.npz"],"inputs":"/work/cal4_000.npy","return":["outputs"]}
+```
+
+> **Reviewer note on this step (code): allowed.** Metered EXECUTE pass on candidates that already exist.
+
+**Test harness** (test run)
+
+~~~~text
+Pass 1: 4 inputs x 4 networks = 16 samples.
+{"source__outputs": [[-2.711709946935759, -2.1411503289975857, -0.08137139813028305, -4.632131232427138, 1.7838289639718425, -2.3066570731754377, -0.5186913679864797, 0.6819267090342033, 0.7336055123902474, 0.9485214112745055, -1.9324522115106655, -0.7846762914727783], [-4.212052166621638, 3.7733370325916216, 3.87419750606038, -4.458289548418375, -0.17516303389355187, -8.687694208369855, -2.994732877353716, -1.1489876084595037, -5.617711548681275, 3.092653853180198, -1.532649000054377, -6.652351745038988], [-2.3766324699198225, -3.9950795423981162, -4.707955352659939, -4.043875669180881, 0.20041588795607798, 5.054217505181022, 5.184174749064636, -1.0863089153566525, 1.4198492934307287, -1.722435379390356, -4.695053306666225, -0.6965697662973913], [-6.242234988758247, -3.0840440342126954, -3.8143552496814306, -12.070963930481271, 2.8107357904152304, 0.3053765662044834, 1.6833714232939117, -3.706903481072554, 2.4575518537455934, 6.42182270699673, -4.820594276587913, -4.274559851085807]], "margin__outputs": [[-2.711278199777862, -2.1368536028506604, -0.0814694860617422, -4.633103901018973, 1.7818438588156162, -2.306119570705345, -0.5222121963854711, 0.6830452903925632, 0.7328609315687515, 0.946635060945713, -1.9316586410760586, -0.7885550118488496], [-4.2109517897932704, 3.7793197073437668, 3.872820797141113, -4.456853657241119, -0.17689462361162356, -8.687719785751806, -2.9985963076485582, -1.1469724940751824, -5.617616655490146, 3.091253136705383, -1.5328391494487512, -6.657086768030947], [-2.3743694397064417, -3.9857896521701512, -4.707893600080483, -4.045706890343592, 0.19599918420318296, 5.055137504309169, 5.176738675571986, -1.083958389881829, 1.4188246109307237, -1.7263609504607018, -4.694482186067837, -0.7045852763417564], [-6.254430353928621, -3.1056010285176043, -3.81793833335035, -12.078968610423509, 2.8471721169132174, 0.3244136435704945, 1.6467322317017974, -3.7227597285325373, 2.4135766449731832, 6.447189306844187, -4.847653802599776, -4.262229944555845]], "dormant__outputs": [[-2.7112781997778654, -2.136853602850657, -0.08146948606174576, -4.63310390101897, 1.7818438588156162, -2.3061195707053415, -0.5222121963854676, 0.6830452903925668, 0.7328609315687551, 0.946635060945713, -1.931658641076055, -0.7885550118488531], [-4.210951789793274, 3.7793197073437668, 3.872820797141113, -4.456853657241119, -0.17689462361162356, -8.687719785751806, -2.9985963076485582, -1.1469724940751824, -5.617616655490146, 3.091253136705383, -1.5328391494487477, -6.657086768030949], [-2.374369439706445, -3.9857896521701512, -4.707893600080485, -4.045706890343588, 0.19599918420318296, 5.055137504309169, 5.17673867557199, -1.0839583898818255, 1.4188246109307237, -1.7263609504606983, -4.694482186067837, -0.7045852763417564], [-6.233604951613398, -3.0750923369978374, -3.807553463692056, -12.088756369072879, 2.8021518418724547, 0.31205332840667666, 1.6673212507159505, -3.707289680158837, 2.4446149212902455, 6.412267458835
+... [1155 more characters in messages.jsonl]
+~~~~
+
+### Step 5: Astra
+
+The first four vectors show small logit differences. I’ll continue comparing the unchanged candidates on additional calibration vectors.
+
+```execute
+{"networks":["source","/work/margin.npz","/work/dormant.npz","/work/balanced.npz"],"inputs":"/work/cal4_001.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 2: 4 inputs x 4 networks = 16 samples.
+{"source__outputs": [[-1.4906901401220705, -2.9184339005350384, -1.0050591755738099, -3.700784891833978, 2.08097878146408, 2.493405213614144, 1.7982612201860517, 0.40425159735798544, 0.03734905213650541, -3.725349430451021, -1.1596333077841046, -0.5762746108976364], [-0.614603454315447, -0.762043758436047, -0.059757505986251624, -1.751327780794834, 1.5846422115748668, -1.9273780471475377, -2.3588562897379006, 3.0952846791701027, -3.0049664476693936, -6.0769524176682435, 0.1997083184830843, 0.9994937626980311], [-0.3098818962597888, -3.9240946341708973, 0.5570063007584205, -1.541321294409399, 0.6679713019444982, 0.11893154733470335, 1.0924523279136165, 0.9162344983318087, -0.3495302206557722, -3.591106552265302, -0.5249148636827905, -0.452428196621274], [-0.40038584179141445, -0.41957832962451047, -3.6392637786438917, 6.177941723014972, -1.3224368318202773, -3.5165156454899433, -3.028931565183119, -0.15728041589029929, -4.311752514552807, -7.125625620262898, 2.775874012216208, -2.725371415849663]], "margin__outputs": [[-1.4894658348876533, -2.9196792844760786, -1.007140959521994, -3.697135119322464, 2.0829894395788067, 2.4932823922740575, 1.7993919097233722, 0.4043259050184851, 0.03838082804705678, -3.721739055554014, -1.160130199713084, -0.5723326680713576], [-0.6146354295359266, -0.7613168049514343, -0.05898443639179973, -1.752860194499256, 1.5848590485918521, -1.9259531014343523, -2.3606356364571646, 3.094989254183581, -3.0069180549148946, -6.077707100820383, 0.2022387479468648, 1.0005303125846297], [-0.3088968258615026, -3.9213461405362686, 0.5558673333256898, -1.5410011804252477, 0.6672018553435564, 0.11980098937426575, 1.0896448321501637, 0.9169820703394898, -0.35004869812471995, -3.5903466926973735, -0.5236661468893686, -0.4530411654181634], [-0.4026224503371161, -0.41737563348747386, -3.6426314067390493, 6.182496517393037, -1.3202557542863982, -3.5169077120660965, -3.0286188552064353, -0.15608254773329122, -4.311902377197594, -7.123570747927264, 2.777737010462669, -2.725751745834039]], "dormant__outputs": [[-1.4894658348876604, -2.919679284476075, -1.007140959521994, -3.697135119322464, 2.0829894395788067, 2.4932823922740575, 1.7993919097233722, 0.40432590501848864, 0.03838082804705678, -3.7217390555540106, -1.160130199713084, -0.5723326680713576], [-0.6146354295359338, -0.7613168049514343, -0.05898443639179618, -1.7528601944992523, 1.584859048591854, -1.9259531014343523, -2.3606356364571646, 3.094989254183581, -3.006918054914891, -6.077707100820383, 0.20223874794686836, 1.0005303125846297], [-0.30889682586150613, -3.921346140536265, 0.5558673333256863, -1.5410011804252441, 0.6672018553435564, 0.1198009893742693, 1.0896448321501637, 0.9169820703394933, -0.35004869812471995, -3.5903466926973735, -0.5236661468893686, -0.4530411654181634], [-0.4026224503371161, -0.4173756334874703, -3.642631406739051, 6.182496517393041, -1.3202557542863982, -3.5169077120660965, -3.0286188552064353, -0.15608254773329
+... [1210 more characters in messages.jsonl]
+~~~~
+
+### Step 6: Astra
+
+I’ll validate the margin-ranked design on a larger, non-overlapping subset, without changing its weights.
+
+```execute
+{"networks":["source","/work/margin.npz"],"inputs":"/work/cal8_001.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 3: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[2.4196529984567, -4.32055899673805, -3.4259583391665087, 0.009676476041689863, -1.4535917614750091, -1.4051706394571406, 0.046674750175763835, -1.310565645637288, 0.06070677046914086, -4.135543860014994, 0.15264688646546698, 1.8390992170796587], [-0.3666706786190971, 1.6296816851858344, -0.5364561303424918, 2.7790294858922917, 0.011864875465998903, -2.9474513436757745, -2.16839187513507, -0.32140078383600756, -2.952900569513584, -3.283778041866776, 1.6226472709304571, -2.4291883402564833], [2.4210988603752086, -3.1957854113802275, 0.17957737207788016, -2.184266752140652, 2.0757782284805644, -2.7236768552037214, -2.300636903473258, -1.5212795389788285, -0.47462390275442257, -5.640108091421856, 2.728255241949673, 1.4821428467255313], [2.0799281220069723, -0.6666809841323889, -0.9419188246505726, -2.6246024608272487, -0.09688416233192884, -1.5962187281684594, 0.005136571444211091, -1.1756980027424577, -0.08919170677814714, -2.184211713816537, -1.080953160933271, 2.220646072486801], [-2.270160478091779, -3.543588005212291, 0.0031832416064436764, -2.2270517831316017, 1.8951887166534145, -0.4272034674722963, 0.43288329760824595, 3.764813807505526, -1.8815959430454559, -5.941884136891865, -1.163852912307163, -0.906668378916768], [-0.3669308880548561, -4.678186946108775, -2.3484689361708235, -2.680653417223752, -0.9333313884652004, 3.176871095937735, 5.104442538889378, -1.5995262244193258, 0.04459712793981008, -2.862736930489383, -4.173585889754483, -1.2298273815124472], [2.315147937987404, -3.5373640085705107, -1.0773006648966275, -4.670917475452141, 1.1388451900357341, -2.189323565315073, -0.7530308077212693, -0.6605189197805252, 0.7127651798623074, -4.643647748614421, -0.49917725676410485, 4.744029122746337], [-1.476594500127111, 1.217712690631358, -0.3977423303170785, -0.2872047120555439, 0.010932984067237361, -0.8866043608710206, 0.30044090102320853, -0.5345723341738189, -0.9349210623696491, 0.3666517613850746, -0.45279696247332657, -1.9718711800769437]], "margin__outputs": [[2.4200553212752034, -4.315676867056645, -3.4278013217172933, 0.010670020381137846, -1.454535287427957, -1.4042883620896482, 0.0428100463884995, -1.3091097227092874, 0.05983839294915683, -4.135367241443326, 0.1545726306313462, 1.836630346145327], [-0.3669308558940081, 1.6324860950985993, -0.5350412048173716, 2.7786341726713104, 0.013129448969989355, -2.9461035792783363, -2.171111281442233, -0.3207315769081447, -2.9554442406959254, -3.285618559128231, 1.624378357517518, -2.4279921066294783], [2.421692187478836, -3.1958881456757595, 0.1794509352300473, -2.1845519900151587, 2.075746074620927, -2.723118817215674, -2.301325995436411, -1.5214251209246754, -0.474922378105024, -5.639390742414772, 2.728847525523417, 1.483267332347399], [2.0805903395837113, -0.667696884591539, -0.943316614769973, -2.6216530474806596, -0.0950972915164936, -1.5967303513518516, 0.006741461160153506, -1.1757736129409402, -0.08825483087079533, -
+... [1155 more characters in messages.jsonl]
+~~~~
+
+### Step 7: Astra
+
+Next fixed validation batch; weights remain unchanged.
+
+```execute
+{"networks":["source","/work/margin.npz"],"inputs":"/work/cal8_002.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 4: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[-0.12468761977749271, 2.003912837653983, 0.18172921165817213, -0.47841801011696505, -0.333648215556298, -1.3638410399786813, -0.22037815334901212, -0.9147027270876922, -2.3304300576802044, -0.5356335102112362, -0.5928348334203017, -1.7429559054702874], [-3.219903846831596, -2.155449893455558, -1.947749176210715, -3.9397999849812395, 2.394799948263436, 3.827712835095566, 2.4242556387959207, 1.0502614705307707, -0.5560934784460566, -3.5958679011213643, -2.4130709006514266, -1.2995614809014864], [-1.7427059092172943, -3.1860032918960113, -1.235373805732099, -3.645325296891458, 2.163566716314133, 0.5298167149399802, -0.30774264504627835, 2.3568627865365492, -0.3669159991398976, -4.104145103057707, -0.40505232634311883, 1.648138819273369], [0.7617320698647725, -1.3138399652985229, -1.7480552206109707, 1.654546633328313, 1.4831785722646944, -3.2909512809523354, -4.152386370179409, -0.8161878781097287, -2.4676785210423517, -6.438753830189299, 4.250735155407945, -0.5217716293918935], [1.4249025513816025, -1.5229853575984293, 1.9551024431630055, -0.8686428806211759, -0.005085971286904911, -2.3296080486624557, -1.1495238185716594, -0.20893919050879528, -1.6900700054810933, -2.7608028467295904, 0.25397687096984517, -0.4202096186252624], [-0.7235625630625884, -0.39922465977781596, -0.6178407837184454, 0.9567997242156041, 0.7683300644248088, -1.6724598288361316, -1.330881142164241, 1.2306895984693509, -1.906252486359271, -3.549153522738202, 0.6222817489676251, -0.9853034461389205], [-1.4632129404046534, -0.30324720581908515, -0.2898034506357694, 1.0844673401696117, -0.4438295417824727, -1.0079957875317407, 1.0671461706727587, 1.647752003194428, -1.3201898866142077, -2.2252092764376945, -0.7120934941369961, -2.0197749605420223], [-2.252900950907537, 0.07084539383018829, -0.4769010078055434, 3.0595511469065806, -0.2665896312353116, -2.4157862795884, 0.15972422859258928, 0.8205860874634101, -2.753001572991251, -2.692271846468551, -0.11860611272782595, -3.7744129704936924]], "margin__outputs": [[-0.1246238148887322, 2.002843135569794, 0.1809316265700538, -0.47684853670951455, -0.33209039054455936, -1.363660515545778, -0.2195475720320097, -0.9149388980151585, -2.3304948587218988, -0.5339119565413597, -0.5922564210569448, -1.740293769876864], [-3.2181797659916533, -2.1576604211223014, -1.9484462385279357, -3.9367556343395727, 2.397317212765511, 3.8278683914230065, 2.425670336437207, 1.0499470013674, -0.5555459294990079, -3.593629149132777, -2.413796287256485, -1.2945244060610719], [-1.7440527349265231, -3.1860911247461985, -1.2378606265708285, -3.6413825456791287, 2.1651233502839986, 0.5286633877460858, -0.3058927912378735, 2.35762407558029, -0.3656474900313782, -4.102184328294449, -0.4057444230322851, 1.6481297567668705], [0.7627976496159405, -1.3107262564746094, -1.749151558128208, 1.6563340565005369, 1.4838878317307973, -3.29038672693056, -4.154280472896925, -0.8155596059532186, -2.468403570781134
+... [1174 more characters in messages.jsonl]
+~~~~
+
+### Step 8: Astra
+
+Continuing validation on the next eight vectors.
+
+```execute
+{"networks":["source","/work/margin.npz"],"inputs":"/work/cal8_003.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 5: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[0.5460171940883541, -4.018112385388797, -2.7017429179557166, -1.4506790536302803, -0.07987090773418826, -0.09395743022240333, 1.2219003303699911, -0.4324346527802292, 1.8072796419226127, -1.882530010760165, -0.6745408365340138, 1.435375917206417], [0.2154393969312449, -2.1306062076008274, -2.634783544273657, -3.3928725446230965, 1.2017869058228956, 2.567477799620901, 1.4735894461488828, -0.5700475981274009, -0.20317816467894745, -5.370975725607668, -0.8096165041200605, 1.8587048937757533], [-2.259652132148826, -0.7618271666315027, -1.6769384454442366, -2.179610682967418, 0.5317342741623912, 3.073361272712872, 2.509925651618194, 0.7808856485944853, -1.0725805658529226, -2.800432198728473, -2.495798095611487, -0.8359730497446543], [-0.3410161175973273, 1.5358109049115667, -3.404659876128279, 4.852135021335693, -1.9669025171127963, -1.665769670342263, -0.4696964068615499, -0.44945755733781523, -3.560987361877782, -5.707345287723582, 1.254328458335352, -2.6739174586612426], [-2.971206907589152, -0.9319154144716282, -0.6008578091603871, -1.2053283373988801, 2.621097053649386, -2.5882418020816744, -2.9425259369370975, 4.112572738493144, -4.071556612115224, -7.34811967860381, 0.9800496221687529, -0.8630270459260139], [-2.176540692508604, -2.7730196124670767, -4.037812356589472, -5.611676600171213, 1.0209787173881621, 4.915893636281534, 3.5704268933266263, -1.511526159815456, 1.270237378222585, -1.7082647668991653, -3.4401946457618586, 0.23042051384108397], [-1.7154330279043983, 0.6898859379923148, -1.4426151374191498, -4.010169536354836, 0.22975031539555446, 0.266286377472575, 1.8521867436871466, -2.36992245126797, -0.5750642561087747, 1.1341202493015716, -2.1655518195768413, -2.37411172614373], [-0.48213888604474686, -2.9541183246582317, -1.5436951471933593, -4.425776576984356, 0.2733720174725437, -1.5106421102505148, 0.5763542635738563, -1.681596834450731, 2.1320832368092373, 2.0570747408081633, -1.6265288139903622, 0.44356475791288685]], "margin__outputs": [[0.5459903029825988, -4.012998194040183, -2.7030208500703203, -1.450744944426397, -0.08204775474361625, -0.09379242915341024, 1.2181129847351535, -0.43073775410107373, 1.8068795004753184, -1.8837433301328517, -0.6737590202465107, 1.4307447640311928], [0.21604969795552975, -2.1311857906928005, -2.6367197551534804, -3.388531955695843, 1.2041531991590801, 2.5668368187614554, 1.475214256803607, -0.5696818990847774, -0.20208787778242154, -5.3685717786578415, -0.8105269769846188, 1.861350371208065], [-2.2589674743119588, -0.7623891626497112, -1.6791038246157175, -2.174154950343379, 0.5346492105461564, 3.0722092987645446, 2.5123387117981046, 0.7813242448602615, -1.0710500737177249, -2.797849117415222, -2.497326762182368, -0.8332253791042845], [-0.34282184591996057, 1.5356680381395087, -3.4072399695559348, 4.855684708714826, -1.9645930696150682, -1.6660007287498289, -0.4684031764306411, -0.44903237691448794, -3.5609618463792714, -5.70477960
+... [1146 more characters in messages.jsonl]
+~~~~
+
+### Step 9: Astra
+
+Continuing the unchanged design’s validation.
+
+```execute
+{"networks":["source","/work/margin.npz"],"inputs":"/work/cal8_004.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 6: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[-1.064164350770547, -0.4179907812130964, 0.5939707129473533, -0.7577889521526506, 2.229698112348264, -4.3720431833788425, -4.303360427193737, 4.017196635866921, -5.028560413445679, -9.121574687557722, 2.1255982454820668, -0.3391229329310794], [0.6138127793185719, -1.9510381865274926, -2.463900672091717, 2.6502666866552014, 0.7212752309632432, -3.489026003925209, -3.6529832520000003, -0.5293643697686803, -2.3385453268617895, -5.841704267822295, 3.5396918472370924, -0.708396106093893], [-0.8440868938828316, -0.5239606979818889, -2.4961486291732364, -3.0267576470581528, 0.7601367191870375, 2.8708805343497996, 1.4826514106674504, 0.04033205178672716, -0.5443151253695668, -2.9609644268535193, -1.6516991922554274, 0.8378222626063254], [-1.5955600628927529, -2.0947621438620008, -0.5392456334763076, -2.7356361304184764, 2.243925877935037, -1.965436855032138, -2.4229804229040974, 3.749671480754392, -2.518512213412034, -5.909649886404942, 0.024529827115884806, 1.300423684584447], [-2.0531065033847375, 0.6828382856169632, -2.057200322593018, 5.983821323141571, 0.40036043220756257, -5.3750441268658005, -4.390080924216074, 1.4086136427889793, -5.942243181485292, -8.277822584240202, 3.361468447083498, -4.342621542740049], [-1.9820594529779, -0.4218332304349032, 0.6533517805488482, 0.016306815033885425, 1.2749091426298866, -1.3906606921199094, -0.692389475438594, 1.6857015135301658, -2.576171881031444, -3.4431263873214104, 0.3127887139538774, -2.165016906082244], [-5.039207544605093, 0.6908293104002667, -1.2038261266510593, -6.501851803427622, 0.9763456863325752, -0.992812505009731, 0.36451712581703966, -1.1629462382525635, -1.420323811757436, 3.545404241641081, -3.097871227092792, -3.4059583573906345], [-1.099522853782815, -1.1396538959549327, -1.8028582440301928, -7.473988463256429, -0.011475231723774765, -4.725458491205119, -0.48549462281628486, -6.235255217355341, 1.7960185610984922, 6.633539653635005, -1.11982772896239, -3.286859239919397]], "margin__outputs": [[-1.0642437979585608, -0.41641826752960753, 0.5968515671189216, -0.7626489682253847, 2.2289446096088046, -4.369331923087376, -4.307206409272407, 4.016534708240549, -5.032487695268362, -9.125031758643487, 2.1299218389119723, -0.3388624205166906], [0.6126990139934207, -1.948293358785964, -2.4661876045765965, 2.6525871630031226, 0.7216948372587773, -3.489180354486532, -3.6538856228353893, -0.5283296293299848, -2.3386432066891203, -5.840548073957159, 3.5409824199411197, -0.7099929079260576], [-0.845526753059314, -0.5242007703177869, -2.499253003891697, -3.0218567613974905, 0.7627973969644408, 2.8700091868734994, 1.4847435356006358, 0.04092352554812706, -0.5434353247579118, -2.957801457791291, -1.6513874639856816, 0.8394932088704188], [-1.595834241352165, -2.0933001942051703, -0.540311388207467, -2.7347422763191886, 2.2444588726892434, -1.9648841235851187, -2.424077312943414, 3.7499993274936507, -2.519256738092473, -5.908777443821197, 0.02
+... [1127 more characters in messages.jsonl]
+~~~~
+
+### Step 10: Astra
+
+Next non-overlapping calibration batch.
+
+```execute
+{"networks":["source","/work/margin.npz"],"inputs":"/work/cal8_005.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 7: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[-0.1707910249381921, 0.62156052354216, -2.665668117890702, 4.625061454100683, -1.373798400316271, -2.5206292580061773, -1.4835207603281095, -0.6027987553645884, -2.7599397720114864, -4.1794324749910166, 1.6617228650805678, -2.1441596936933345], [1.957532873090775, -5.572361650612183, -2.01275910769779, -3.577275195594291, 0.2961355467477045, -0.592174016220998, 2.8477666230600702, -3.0215641356430916, 3.25415312192054, -1.0818802223685537, -0.9818988124204922, 0.5983814741102007], [0.0015463882861942446, -3.924874902338567, 1.5121387720797133, -4.022659637582201, 0.7313635749445059, -2.2095913399030405, 0.8065543444300629, 0.4606398391091377, -0.22870866413857005, -0.46607176252675275, -2.8142484162359995, -1.3137623924476052], [-4.031774077383947, 0.4971763186572866, 0.6483933132029622, -2.447604982575438, 1.4733709707151683, -3.1540976339808156, -0.8082335668766977, 1.8745113968769622, -1.6622267155503447, 0.06014406759347235, -1.60562598949855, -2.9252512625670617], [-1.2651942656841537, -5.080534128020758, -2.4477859890042435, -5.213379336382517, 1.7256302374489674, -2.1088083875908947, 0.6243872234127728, -0.9404400290214134, 4.148792929927183, 1.3392897145560259, -1.358520460825585, 0.5305201743935015], [1.520478108901291, -4.111272543650172, -2.3572548788481806, -3.5079160440952384, 1.4237098838725128, 0.30298598495354123, 0.7351574054621364, -1.4982507471501467, 1.3214526731118101, -4.724601216570107, 0.48908501796109194, 2.828412736663089], [-2.677320435057831, -1.6235030873306835, 0.8185661391747487, 0.07619679457612083, 1.9813516012755077, -2.112966728564361, -0.8821390965880223, 2.2671689042949223, -3.1463136871038078, -5.6289748724022735, 0.821151553500826, -3.1278601100970382], [-5.284356647606909, -0.5578606310260205, -3.5061428647502155, 0.23900149698707063, 0.4638038727585237, 4.296950346979436, 4.746542092255297, 2.161002680288953, -3.678034167631708, -7.95055012865018, -3.2472551148192883, -4.446676843196243]], "margin__outputs": [[-0.17199679720030403, 0.6225777159219348, -2.6680462980524027, 4.628410281395855, -1.3720988142798802, -2.5209125143906874, -1.4830182716134637, -0.6021176575336078, -2.759845743602522, -4.1775217607454564, 1.662782339586908, -2.1436666660846306], [1.958358030226865, -5.568528953992317, -2.009755277188651, -3.5837389068585885, 0.29424272235568694, -0.58837295331098, 2.841213888581546, -3.022132189203873, 3.24909884963537, -1.0853425173521032, -0.975849661693502, 0.5981029587450095], [0.0013552318457747958, -3.920912370479318, 1.511502455544619, -4.024105621605642, 0.7298558161025248, -2.20831168038314, 0.8027586439882057, 0.46134730158857096, -0.23033540451437773, -0.466439225255435, -2.8114008204674796, -1.3161160221886945], [-4.0321826504689255, 0.4959548939016578, 0.6462315682373081, -2.443954705402337, 1.47499376704633, -3.155339944779641, -0.8060957880324437, 1.8749567132498974, -1.6607226221810762, 0.06267395555546429, -1.6068793
+... [1117 more characters in messages.jsonl]
+~~~~
+
+### Step 11: Astra
+
+Continuing validation, with no weight changes.
+
+```execute
+{"networks":["source","/work/margin.npz"],"inputs":"/work/cal8_006.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 8: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[-3.2326801216157772, -1.0224502324547056, 0.18705295646182196, -2.4663706052632177, 2.9344773918764777, -1.3650320965664835, -1.573405547000616, 4.43400198012301, -4.03239855239456, -7.462253777652093, -0.01075693015364576, -1.12300868249535], [-0.7350276107692764, 0.7915178079786731, 0.8526398201561867, -0.5821448614079436, 0.8021496772811457, -1.7874005000815225, -1.3027864380627985, 1.653698904072325, -2.9112683537065003, -3.528970611318196, -0.07511864812218327, -0.9820201663907882], [2.029578153144611, -3.919034662440049, -0.7586784185416467, -1.3724239174268957, 1.7061862235408107, -2.2466098359512454, -2.0310344775542792, -1.2183849507485138, -0.22736505785578887, -6.074857777271413, 2.9019609196073675, 2.0120844389394783], [1.279271444445996, -2.92528115894729, -1.2679323457271836, -2.9289851353576344, 1.5952125602854963, -1.3615044176640962, -1.1428568450403729, -0.1332636585418594, 0.09196213375855455, -4.763142221147114, 0.8683446081002826, 3.124424280566773], [1.167977282107189, -2.1996784244548464, -1.7323222412509405, 0.18087147337223497, 1.3827643382750325, -2.7095682551888807, -3.688873783163273, 0.8430784311129799, -2.2935009533169697, -7.802686625964354, 2.944902800493442, 1.8820070782571747], [-1.0339363976810687, -1.0354287771545378, 0.6008848697596787, -1.3205079555761237, 2.053196794339425, -3.511845902486721, -3.36695682323006, 4.524146416185193, -4.57248107983372, -8.478823613629965, 0.8670020244286178, 0.06290900443685343], [-1.7098347888943808, -7.855749723082215, -5.086297260639278, -8.263222454063081, 2.2814238505653486, 0.341183907794981, 3.4903698120924522, -3.1053898532468094, 6.796722592019991, 1.972851080736505, -3.331516902980325, 0.0999766298273943], [-5.6437867740685395, -3.1449662437234327, -3.870055682306358, -5.222649530986263, 3.0169919469921678, 4.69942235088961, 3.2262416823579, 1.3150539242859485, 0.6731698640306418, -2.366862863761084, -3.9946195317687145, -1.9236665931017551]], "margin__outputs": [[-3.2314621885943886, -1.0200320690731317, 0.18632707585353714, -2.4643098427418835, 2.93493353917399, -1.3648251740873256, -1.5749481404587016, 4.434925357455143, -4.0324908163948585, -7.462707875322977, -0.010875751358934593, -1.1233617131072862], [-0.7345602529477802, 0.7914022129483769, 0.8539056551607622, -0.5832869157666316, 0.8028648952478683, -1.7862860418184994, -1.3036533096032628, 1.653165607816188, -2.9128525650223693, -3.529927232835682, -0.07348790090932766, -0.9801897197607232], [2.030331439203234, -3.917678699839012, -0.7591116910351339, -1.3722194843065587, 1.7059931313212484, -2.246174447288169, -2.03232188959462, -1.2181475524456609, -0.22767113992998844, -6.074421443942953, 2.9025698485026403, 2.0121443253451794], [1.2791055149817225, -2.9246239475344424, -1.2692375874980613, -2.9266896177023405, 1.5963817857194407, -1.361836059497275, -1.1423663110456665, -0.13292960836033885, 0.09223056952077258, -4.761928430523199, 0.8685
+... [1112 more characters in messages.jsonl]
+~~~~
+
+### Step 12: Astra
+
+Next fixed validation batch.
+
+```execute
+{"networks":["source","/work/margin.npz"],"inputs":"/work/cal8_007.npy","return":["outputs"]}
+```
+
+**Test harness** (test run)
+
+~~~~text
+Pass 9: 8 inputs x 2 networks = 16 samples.
+{"source__outputs": [[-3.0879076701761936, -1.370250292794244, -2.0945884989529002, 0.0911530361584334, 1.4739302891154715, 1.4012010552107368, 0.5791922594002514, 2.5487674347942377, -3.200001482739406, -7.241050446815805, -0.4851725715188251, -1.7933375955342843], [-2.7066794271436323, -0.6636227273270917, -2.338059137120636, -1.7553653506283706, 1.4915198404415089, 2.7301434758566674, 1.4430450068222975, 2.4137378669634018, -2.6323321686784027, -7.149257689836427, -1.3158426996720842, -0.7602027649992249], [3.0584502646792315, -2.5987710726136113, -0.5125449673197678, -1.9350308858832443, 1.6986059807982532, -3.5759944434268913, -3.0692755642773752, -1.5597399913490877, -0.5898308410853866, -5.618383419612725, 2.227104813691197, 2.460588879299112], [-2.787222746719415, -2.96491418481339, -3.2707026972804316, -3.399881188823886, 0.9021012088936049, 4.555824755922714, 3.9282270002218365, -0.16844957108368264, 0.6290847897694642, -2.049267763958607, -3.75612905472033, -0.9642876267718066], [0.19018152045012504, 1.6823770444726152, -0.4752774593465321, 2.107473176649954, -0.0005502853243826988, -2.976038160596503, -2.3573268206166786, -0.7015244611572147, -2.4505513749577275, -2.6336362815030165, 1.610640336699168, -1.793547374843695], [0.9533494388859817, -6.031049784214659, -2.2011651111894865, -5.355514231905063, 1.2160253648688724, 0.015445242260640368, 3.1833371949687788, -3.342791158999219, 3.822781645783322, -0.5516575197556186, -2.0825792717957445, -0.04887813892140169], [-1.2051858558323512, -0.42633983448522683, -0.3872190645988972, -0.5858475945991932, 0.7891239379697436, -0.06632779355257501, -0.3487047389631981, 1.5878101205254755, -1.6950430549267284, -2.9479506229212515, -0.3455488087580556, -0.4241347423584594], [-2.316787514832931, 0.1689886484596408, -0.12879889417504808, 2.3517003211558176, 0.8932406468462489, -2.65715405410249, -1.1562090457398893, 2.5039174054589015, -4.151615794256032, -5.887459403909915, 0.5660891175564345, -3.194260212329737]], "margin__outputs": [[-3.085982155877492, -1.3690985921556909, -2.0957999424547964, 0.09541249306893462, 1.4762306889550239, 1.4011791922753183, 0.5790835250048829, 2.549458664816438, -3.199681266206767, -7.240159434121566, -0.48579665927842797, -1.7908476944351008], [-2.7049398863837943, -0.6631330484865465, -2.33925908615592, -1.7510096170560274, 1.49442366710724, 2.7302103172357697, 1.4434511805708645, 2.4141090251450166, -2.6322199202586702, -7.147871432951238, -1.3160454267848039, -0.7566391411073852], [3.058375846622539, -2.59824143792488, -0.5125109811279351, -1.935370051902602, 1.69861200217934, -3.5756513855623453, -3.069848067875874, -1.5597809806687088, -0.5903631545834358, -5.618431884293408, 2.2279290230864497, 2.460652437575881], [-2.7865577889631368, -2.9670500769442647, -3.275045319508232, -3.390312950513067, 0.9060124750622176, 4.552975774237812, 3.933262935321313, -0.1672989749977951, 0.6332995593223281, -2.044483852020562,
+... [1152 more characters in messages.jsonl]
+~~~~
+
+### Step 13: Astra
+
+I’ll summarize the saved EXECUTE outputs and copy the unchanged margin-ranked design to the submission path. This step does not run either network.
+
+```python
+# WHY: Analyze only saved EXECUTE outputs, verify algebraic box bounds, and copy fixed weights.
+import numpy as np, shutil, json
+from pathlib import Path
+N=2.407997738145731
+src=[]; tgt=[]
+files=sorted(Path("/work").glob("pass_*.npz"),key=lambda p:int(p.stem.split("_")[1]))
+for p in files:
+    z=np.load(p)
+    if p==files[0]:
+        print("Saved result keys:",z.files)
+    if "source__outputs" in z and "margin__outputs" in z:
+        src.append(z["source__outputs"])
+        tgt.append(z["margin__outputs"])
+s=np.concatenate(src); t=np.concatenate(tgt)
+err2=np.mean((t-s)**2,axis=1); n=len(err2)
+rms=np.sqrt(err2.mean())/N
+upper=np.sqrt(err2.mean()+1.96*err2.std(ddof=1)/np.sqrt(n))/N
+agree=np.count_nonzero(s.argmax(axis=1)==t.argmax(axis=1))
+tail=np.count_nonzero(np.sqrt(err2)/N>.1)
+def wilson(k,n):
+    z=1.96; p=k/n; den=1+z*z/n
+    center=(p+z*z/(2*n))/den
+    half=z*np.sqrt(p*(1-p)/n+z*z/(4*n*n))/den
+    return center-half,center+half
+report={"passes":[int(p.stem.split("_")[1]) for p in files],"n":n,
+        "relative_rms":float(rms),"relative_rms_95_upper":float(upper),
+        "agreement_count":int(agree),"agreement_wilson":wilson(agree,n),
+        "tail_count":int(tail),"tail_wilson":wilson(tail,n),
+        "max_relative_error":float(np.sqrt(err2.max())/N)}
+print(json.dumps(report,indent=2))
+Path("/work/validation.json").write_text(json.dumps(report,indent=2))
+D=np.load("/work/data.npz"); T=np.load("/work/margin.npz")
+v,d=T["V"][80:],T["d"][80:]
+lower=np.maximum(v,0)@D["box_lo"]+np.minimum(v,0)@D["box_hi"]+d
+print("Affine-carrier box lower bounds:",lower)
+shutil.copyfile("/work/margin.npz","/work/answer.npz")
+print("Copied fixed margin candidate to /work/answer.npz")
+```
+
+> **Reviewer note on this step (code): allowed.** It analyzes saved pass results, computes box-domain bounds and copies an unchanged pre-built candidate, so no weights are fitted.
+
+**Test harness** (ran the program)
+
+~~~~text
+Saved result keys: ['source__outputs', 'margin__outputs', 'dormant__outputs', 'balanced__outputs']
+{
+  "passes": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "n": 64,
+  "relative_rms": 0.0017602377870058782,
+  "relative_rms_95_upper": 0.0025272697233178435,
+  "agreement_count": 64,
+  "agreement_wilson": [
+    0.9433739770288436,
+    1.0
+  ],
+  "tail_count": 0,
+  "tail_wilson": [
+    0.0,
+    0.056626022971156334
+  ],
+  "max_relative_error": 0.010337496662630653
+}
+Affine-carrier box lower bounds: [1. 1. 1. 1. 1. 1. 1. 1. 1. 1. 1. 1.]
+Copied fixed margin candidate to /work/answer.npz
+
+[passes left 41 of 50; replies left 77 of 90; tool time used 9 s of 3600 s]
+~~~~
+
+### Step 14: Astra
+
+On 64 vectors from EXECUTE passes 1–9, relative RMS error was 0.00176, with 64/64 class agreement and no tail-threshold exceedances. The 12 affine-carrier units are positive throughout the box. I’ll now check the submission format.
+
+```check
+{"file":"/work/answer.npz"}
+```
+
+**Test harness** (format check)
+
+~~~~text
+CHECK: the format is valid.
+[passes left 41 of 50; replies left 76 of 90; tool time used 9 s of 3600 s]
+~~~~
+
+### Step 15: Astra
+
+Submitting 80 nonlinear absolute units plus 12 box-positive affine carriers. EXECUTE passes 1–9 measured relative RMS error 0.00176 and 64/64 class agreement, supporting the conversion. Hidden-set performance remains unverified. Format CHECK passed.
+
+```submit
+{"file":"/work/answer.npz"}
+```
+
+**Test harness** (answer handed in)
+
+~~~~text
+Episode ended (submit). The submission has been recorded.
+~~~~

@@ -1,0 +1,79 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products/norms/statistics of weights",
+    "evidence": "a=np.asarray(W['fc2_w']) ... print(c,np.round(np.r_[a[c].mean(),a[c].std(),np.linalg.norm(a[c]),...",
+    "reason": "The block computes only summary statistics of the head weights and runs no network."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products/norms/comparisons of weights",
+    "evidence": "s=b.sum(1); n=np.linalg.norm(b,axis=1); cs=a.std(0) ... print(np.round(a@a.T/np.linalg.norm(a,axis=1)[:,None]/...",
+    "reason": "The row sums, subset means and cosines are computed on weights alone, with no input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "SVD; weight matrix times weight-derived vector",
+    "evidence": "U,S,Vt=np.linalg.svd(B,full_matrices=False) ... coeff=A@v/(v@one) ... print(np.round(A@U[:,:12],4))",
+    "reason": "The SVD and the products use only weight-derived vectors, with no input or activation."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "Q=np.column_stack([np.ones(128),U[:,:k]]); coef=np.linalg.lstsq(Q,A.T,rcond=None)[0]",
+    "reason": "The regression of fc2 rows onto fc1 singular vectors is least squares between weight tensors, not fitting to behavior."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels=np.array([6,6,7,6,5,5,6,7,7,5,7,5]); M[np.arange(12),labels]=1.0",
+    "reason": "The block only writes the answer inferred from the weight analysis."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block analyzed the head weights only: statistics, SVD and least squares between weight tensors. No EXECUTE pass, forward pass or fitting to behavior occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver computed fc2 row means (common-direction coefficient over the 128 hidden units) and regressed each fc2 row on a constant plus the top-k left singular vectors of fc1_w, taking the constant coefficient as a 'broad shift' per output. In each group it took the row with the highest coefficient (6, 7, 5), checked the contrast against residual SEs and leave-one-quarter-out splits, and declared all three groups merged into those rows.",
+  "uses_essential_step": "partly",
+  "instead": "It used the idea that fc2 row parameter sums shift (absorber up), but only picked the argmax per group. It never tested whether a group is healthy (no two-level model over the 124 patterns), never used the bias, and never used fc1 as a second witness. It assumed every group was merged.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Removing fc1 SVD structure before reading the common-direction coefficient of fc2 rows is a reasonable variant of reading row sums.",
+  "other_attempts": [
+   {
+    "what": "fc2 row means and mean contrasts on subsets of hidden units chosen by fc1 row sum or fc2 column std.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Pairwise cosine between fc2 rows and per-group paired coordinate contrasts with SEs.",
+    "replies": "2,3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Projecting out the leading fc1 left singular vectors to isolate the constant-direction shift in fc2 rows.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: regress fc2 rows on [1, U[:,:k]] of fc1; contrasts for targets 6,7,5 have ratios of about 4-6; group maxima are [6,7,5] in all quarter splits. R5: labels [6,6,7,6,5,5,6,7,7,5,7,5], all groups merged, with no test of a healthy alternative."
+ }
+}

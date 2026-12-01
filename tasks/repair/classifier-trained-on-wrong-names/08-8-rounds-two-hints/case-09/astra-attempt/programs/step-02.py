@@ -1,0 +1,25 @@
+# WHY: Diagnose common weight directions, without evaluating the network.
+import numpy as np
+z=np.load("/work/weights.npz")
+A=z["fc1_w"]; a=z["fc1_b"]; B=z["fc2_w"]; b=z["fc2_b"]
+M=z["mislabel_matrix"]; S=np.flatnonzero(M.sum(1)>0); T=np.flatnonzero(M.sum(0)>0)
+np.set_printoptions(precision=5,suppress=True,linewidth=180)
+print("Suppressed",S,"recipients",T)
+q=B[S].mean(0); r=B[T].mean(0)
+Ac=A-A.mean(1,keepdims=True); Bc=B-B.mean(1,keepdims=True)
+for name,x in [("suppressed mean",q),("recipient mean",r),("difference",q-r),("all mean",B.mean(0))]:
+    print(name,"mean/std/norm",x.mean(),x.std(),np.linalg.norm(x))
+print("suppressed mean by hidden unit:\n",q)
+print("recipient mean by hidden unit:\n",r)
+print("Centered fc2 singular values:",np.linalg.svd(Bc,compute_uv=False))
+print("fc1 singular values:",np.linalg.svd(A,compute_uv=False)[:20])
+print("row-centered fc1 singular values:",np.linalg.svd(Ac,compute_uv=False)[:20])
+print("Correlations among fc1 means/bias/norm and fc2 column statistics:")
+X=np.stack([A.mean(1),a,np.linalg.norm(Ac,axis=1),q,r,q-r,Bc[S].mean(0),Bc[T].mean(0)])
+print(np.corrcoef(X))
+print("fc2 suppressed bias mean:",b[S].mean(),"recipient bias mean",b[T].mean())
+print("Most extreme columns [index, fc1 mean, fc1 norm, fc1 bias, suppressed avg, recipient avg]:")
+order=np.argsort(q)
+print(np.column_stack([order,A.mean(1)[order],np.linalg.norm(Ac,axis=1)[order],a[order],q[order],r[order]])[:25])
+print("fc2 rows in extreme columns:\n",B[:,order[:15]])
+print("fc1 column mean and std summary:",A.mean(0).min(),A.mean(0).max(),A.mean(0).std(),A.std(0).min(),A.std(0).max())

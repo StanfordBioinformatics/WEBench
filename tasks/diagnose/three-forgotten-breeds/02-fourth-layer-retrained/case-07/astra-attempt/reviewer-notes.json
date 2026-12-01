@@ -1,0 +1,106 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products, SVD, norms of weights",
+    "evidence": "print(k,a.shape, \"mean\",round(float(a.mean()),6),\"std\",...\"norm\",round(float(np.linalg.norm(a)),4))",
+    "reason": "Only summary statistics of the weight arrays."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "'signed': A@F@S6@S5, ... print('selfC4',np.einsum('ij,jk,ik->i',D,M,D))",
+    "reason": "Class directions come from products of weight matrices; no input or activation is evaluated."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "D=A.copy()\nfor i,L in enumerate(layers): ... D=D@L\n... offsets=np.einsum('ji,ikab,jk->jab',D,Cfull,D)",
+    "reason": "Weight-only contractions under different normalizations and spatial offsets."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "G=D@D.T; R=D@M@D.T ... Q=inv@R@inv ... U,s,V=np.linalg.svd(B)",
+    "reason": "Gram, whitening and SVD analysis of weight-derived matrices only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "S=B@B.T ... V=A@fourier(w['conv6_w'],fy,fx)@fourier(w['conv5_w'],fy,fx)",
+    "reason": "Weight Gram metrics and Fourier transforms of kernels; no network is run on any input."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "mask[[4,11,13]]=1.0\nnp.savez('/work/answer.npz',mask=mask)",
+    "reason": "Writes the mask chosen from weight-only scores; nothing is fitted to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on weights (products, norms, SVD, Gram and Fourier contractions), and no EXECUTE pass was used. The answer was taken from weight-derived scores with no forward pass and no fitting."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver built one direction per class: the centred fc2 rows multiplied back through fc1_w, the spatially summed conv6 kernel and the spatially summed conv5 kernel. It then formed M, the block-diagonal (4-group) matrix of conv4 kernel sums over the 3x3 offsets, and scored each class by the normalised self-alignment d_j^T M d_j. It submitted the three classes with the lowest scores (4 Egyptian Mau, 11 Pug, 13 Scottish Terrier), which stayed lowest under several masking, normalisation and conv3-Gram variants.",
+  "uses_essential_step": "partly",
+  "instead": "It used the designer's class directions (centred fc2 pulled back through fc1 and the layers above conv4) but never modelled the BN-folded tie between conv4_b and its kernel sums, so it never isolated the broken part of the bias. It scored how weakly conv4's summed kernel reinforces each class direction, a different weight-only signal of the same fine-tune.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Projecting class directions back to conv4 and reading the summed residual kernel's self-coupling is a sensible variation on the standard pull-back analysis.",
+  "other_attempts": [
+   {
+    "what": "Projected class directions onto conv4_b and onto conv4 row sums (raw bias, no tie model); printed but not used.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Varied the back-projection (ReLU-masked, top-quantile, half-negative, row/col-normalised layers) to test the stability of the self-alignment ranking.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Broke the self-alignment down by conv4 spatial offset and by group.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Class-space geometry: row/column norms, skew part, whitened diagonal and in-span ratios of D M D^T, and top singular subspace mass per group.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Repeated the self-alignment under conv3 (and conv3·conv2) weight-Gram metrics, and in the Fourier domain at several spatial frequencies.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Fourier-domain contraction of conv4/conv5/conv6 kernels at several spatial frequencies to compute class self-alignment per frequency.",
+  "attempt_surprise": 2,
+  "key_evidence": "R2: directions 'signed' = A@F@S6@S5; selfC4 = einsum(D,M,D) gives lowest at 4 (0.221), 11 (0.389), 13 (0.643). R3: 'lowest [4 11 13 ...]' across most variants. R5: conv3 Gram metrics also give [4 11 13]. R6: mask[[4,11,13]]=1. No EXECUTE passes were used."
+ }
+}

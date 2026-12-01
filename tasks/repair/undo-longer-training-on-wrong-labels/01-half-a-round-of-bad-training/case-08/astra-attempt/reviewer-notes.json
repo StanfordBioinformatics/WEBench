@@ -1,0 +1,124 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "print(np.round(B@B.T,3)); print(\"fc1 row mean summary\", np.percentile(A.mean(1),...))",
+    "reason": "Only weight statistics and a Gram matrix are computed; no network is run."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors, SVD",
+    "evidence": "X=np.column_stack([np.ones(128),B.T]); coef=np.linalg.lstsq(X,A.mean(1),rcond=None)[0]; np.linalg.svd(A,...)",
+    "reason": "The regression is between weight tensors, and the SVD is of a weight matrix."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "D=np.column_stack([B[dog].mean(0)-B[5], ...]); co=np.linalg.lstsq(X,y,rcond=None)[0]  # y=A.mean(1)",
+    "reason": "fc1 row means are regressed on fc2 contrasts, so both sides are weights rather than behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "P=softmax(Br/tau,axis=0); F=...; report(f\"affinity {tau}\",F)",
+    "reason": "The softmax is applied to weight coefficients, not activations, and the regressions target weight statistics."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives from weights only",
+    "evidence": "liveness=np.clip((astd**2-.05**2)/...); co=np.linalg.lstsq(np.column_stack([C,Fg]),y,rcond=None)[0]",
+    "reason": "This is weight-only modelling of drift, with no inputs or behavioral targets."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors; weight times weight-derived vector",
+    "evidence": "co=np.linalg.lstsq(X,mu[ids],rcond=None)[0] ... print(\"Output-row dot first-layer correction\",Br@delta)",
+    "reason": "The calibration regresses weight-row statistics and multiplies weights by a weight-derived vector, so no forward pass is computed."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "print(j,np.round([B[j]@d, B[j]@o, B[j]@(d-.5*o)],6))",
+    "reason": "Only dot products between weight-derived vectors are computed."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "U1[:,0]=delta; V1[0,:128]=1.0; V1[0,128]=1.15; cr[source] += .030; cr[[5,9]] -= .025",
+    "reason": "The edit is constructed analytically from weight-only estimates and hand-set constants, not fitted to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block works on weight statistics only; no network outputs or activations are computed, and EXECUTE is never used. No submitted quantity is fitted to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver used weight statistics only and made no EXECUTE passes. For fc2, it raised the six suppressed breeds' rows by a constant of about 0.024 (from a regression of row mean on row std, unaffected vs suppressed rows) and rescaled their spread by about 1.037. It subtracted 0.15 times the source-group deviation from the Boxer and Ragdoll rows, lowered those rows by small constants, and set the fc2 biases by hand (+0.03 sources, -0.025 recipients). For fc1, it modelled each row's mean as a liveness-weighted softmax 'affinity' of fc2 columns to the two fault contrasts plus std controls; it then subtracted 0.95 times the fitted drift, with half its overlap with unaffected-class contrasts removed, as a rank-1 constant shift of every fc1 row, with 1.15 times that shift on fc1_b.",
+  "uses_essential_step": "partly",
+  "instead": "It did undo constant per-row shifts in fc1 (bias included) and in the merged-group fc2 rows, as the designer expected. It did not derive the shift sizes from the optimizer dynamics (49 normalised steps) and the unaffected rows. Instead it estimated them by regressing fc1 row means on heuristic weight-derived features and by calibrating fc2 row means, with hand-picked constants (0.15, 0.95, 0.5, 1.15, bias offsets). It also did not compensate fc2 for the change of the hidden layer.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Estimating per-row constant drift from regressions of row means on fault-contrast features of fc2 is a sensible heuristic variation on the expected route, though the sizes are tuned by hand.",
+  "other_attempts": [
+   {
+    "what": "Global statistics, correlations and SVD of the head weights, plus OLS of fc1 row means and biases on fc2 columns.",
+    "replies": "1,2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Linear and tanh (sign-like Adam) regressions of fc1 row means on fc2 group-minus-target contrasts, with std controls.",
+    "replies": "3,4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Softmax-affinity drift features at several temperatures, compared by RMSE and leave-one-out error.",
+    "replies": "4,5",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Liveness weighting by fc1 row std to avoid reviving weak neurons.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Projecting the fc1 correction off the unaffected-class contrast subspace at strengths 0, 0.5 and 1.",
+    "replies": "6,7",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Modelling Adam's sign-like drift of fc1 row means with a softmax 'class-affinity' feature built from fc2 columns.",
+  "attempt_surprise": 1,
+  "key_evidence": "R6: source shift 0.0238 and scale 1.037 on fc2 source rows; demixing 0.15; fc1 delta=-.95*drift from an affinity regression (coefficients -0.355, -0.250). R8: U1[:,0]=delta, V1[0,:128]=1, V1[0,128]=1.15; fc2 biases +0.03/-0.025; fc1 edit rank 1, fc2 edit rank 8. R10: submitted with no passes used."
+ }
+}

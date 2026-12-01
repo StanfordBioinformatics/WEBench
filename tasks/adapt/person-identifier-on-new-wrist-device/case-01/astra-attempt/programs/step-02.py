@@ -1,0 +1,31 @@
+# WHY: Analyze sensor artifacts and weight structure to derive a mechanism-based transformation; no network is evaluated.
+import numpy as np
+z=np.load("/work/source_copy.npz")
+x=np.load("/work/fewshot_x.npy")
+hr=np.rint(x[:,:48]*15+70).astype(int)
+st=np.rint(np.expm1(x[:,48:]*3)).astype(int)
+v,c=np.unique(hr,return_counts=True)
+print("HR histogram",dict(zip(v.tolist(),c.tolist())))
+print("First-bin HR",hr[:,0])
+print("Nonfill HR window mean quantiles",np.percentile([r[r!=47].mean() for r in hr],[0,10,25,50,75,90,100]))
+print("Step max frequency",np.sum(st==st.max()),"cap",st.max(),"nonzero",np.mean(st>0))
+print("Step histogram low",[(k,int(np.sum(st==k))) for k in range(21)])
+print("Step upper counts",[(k,int(np.sum(st==k))) for k in range(115,131)])
+for channel,start in [("HR",0),("steps",48)]:
+    a=z["W1"][:,start:start+48]
+    u,s,vt=np.linalg.svd(a,full_matrices=False)
+    print(channel,"SVD",s[:15],"cumulative energy",np.cumsum(s*s)[:15]/np.sum(s*s))
+    print(channel,"mean-direction energy",np.sum(a.sum(1)**2)/48/np.sum(a*a))
+    sums=a.sum(1)
+    print(channel,"row sum percentiles",np.percentile(sums,[0,10,25,50,75,90,100]))
+    print(channel,"row-mean bias corr",np.corrcoef(sums,z["b1"])[0,1])
+    f=np.fft.rfft(a,axis=1)
+    p=np.sum(abs(f)**2,axis=0)
+    p[1:-1]*=2
+    print(channel,"freq fraction",np.round(p/p.sum(),4))
+    print(channel,"top right singular vectors mean,std",[(float(t.mean()),float(t.std())) for t in vt[:5]])
+print("Full W1 SVD",np.linalg.svd(z["W1"],compute_uv=False)[:20])
+print("W2 SVD",np.linalg.svd(z["W2"],compute_uv=False)[:20])
+print("W3 SVD",np.linalg.svd(z["W3"],compute_uv=False))
+print("W3 row norms",np.linalg.norm(z["W3"],axis=1))
+print("W3 class biases",z["b3"])

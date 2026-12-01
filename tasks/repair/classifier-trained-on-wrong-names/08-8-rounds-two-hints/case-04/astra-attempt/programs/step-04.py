@@ -1,0 +1,25 @@
+# WHY: Check whether donor-row differences support a common or scaled common weight drift.
+import numpy as np
+np.set_printoptions(precision=5,suppress=True,linewidth=150)
+B=np.array(W["fc2_w"]); b=np.array(W["fc2_b"])
+bad=np.flatnonzero(np.array(W["mislabel_matrix"]).sum(1))
+D=B[bad].mean(0); Dc=D-D.mean()
+Bc=B-B.mean(1,keepdims=True)
+coef=Bc[bad]@Dc/(Dc@Dc)
+print("bad ids",bad)
+print("nonconstant shared-direction coefficients",coef)
+print("bad row means",B[bad].mean(1))
+print("correlation coefficients vs means",np.corrcoef(coef,B[bad].mean(1))[0,1])
+print("means after scaled common subtraction",B[bad].mean(1)-coef*D.mean())
+idx=np.argsort(D)[:10]
+print("most negative common columns",idx)
+print("weights in those columns\n",B[:,idx])
+print("mean subtraction: donor residual norms",np.linalg.norm(B[bad]-D,axis=1))
+print("scaled subtraction: donor residual norms",np.linalg.norm(B[bad]-coef[:,None]*D,axis=1))
+# Only weight-derived directions and matrix products; no input or activation computation.
+A=np.array(W["fc1_w"]); m=A.mean(1)
+print("shared centered direction norm",np.linalg.norm(Dc))
+print("shared constant direction norm",np.sqrt(128)*abs(D.mean()))
+print("fc1 row-constant component norm",np.sqrt(128)*np.linalg.norm(m))
+print("mean-preserving bias correction for fc2 donor rows", -D.mean())
+print("resulting donor bias mean", b[bad].mean()-D.mean())

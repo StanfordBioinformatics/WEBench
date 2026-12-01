@@ -1,0 +1,20 @@
+# WHY: Inspect only supplied weights to characterize the spatial and channel structure of conv1.
+import numpy as np
+from pathlib import Path
+print("Weight names:", list(W.keys()))
+w = np.asarray(W["conv1_w"])
+b = np.asarray(W["conv1_b"])
+print("conv1 shape:", w.shape)
+print("bias:", np.round(b, 4))
+print("column squared norms:", np.round(np.sum(w*w, axis=(0,1,2)), 5))
+print("row squared norms:", np.round(np.sum(w*w, axis=(0,1,3)), 5))
+print("channel squared norms:", np.round(np.sum(w*w, axis=(0,2,3)), 5))
+print("filter norms:", np.round(np.linalg.norm(w.reshape(32,-1),axis=1), 4))
+print("per-filter column sums (over RGB and rows):")
+print(np.round(w.sum(axis=(1,2)), 4))
+print("per-filter RGB sums:")
+print(np.round(w.sum(axis=(2,3)), 4))
+print("downstream weight norms per conv1 channel:")
+v = np.asarray(W["conv2_w"])
+print(np.round(np.sqrt(np.sum(v*v,axis=(0,2,3))),4))
+Path("/work").mkdir(exist_ok=True)

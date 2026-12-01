@@ -1,0 +1,121 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 sv\",np.linalg.svd(A,compute_uv=False)[:32]) ... print(\"fc2 Gram\",B@B.T)",
+    "reason": "Only weight statistics and SVD; no input is run through the network."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a singular vector",
+    "evidence": "u,s,v=np.linalg.svd(A,full_matrices=False) ... np.round(C@u[:,i],3)",
+    "reason": "Products of fc2 weights with fc1 singular vectors and weight correlations are weight-only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices; least squares between weight tensors",
+    "evidence": "coef=np.linalg.lstsq(x,A[:,:128].mean(1),rcond=None)[0]  # x=Bz.T",
+    "reason": "The least squares relates fc1 row means to fc2 rows, which are both weights, so it is not fitting to behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms, comparisons of weights",
+    "evidence": "driftvar=cv**2/(vb-initvar) ... coef=mc@A/(mc@mc)",
+    "reason": "Covariance factor model computed from weight statistics only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "be=np.linalg.lstsq(XX,co,rcond=None)[0]  # XX from conv6_b/conv6_w/attn_q, co from fc1_w",
+    "reason": "The regression is between weight-derived quantities, with no activations or outputs."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "SVD, norms, weight statistics",
+    "evidence": "factor=C[0,1]*C[0,2]/C[1,2] ... s=np.linalg.svd(A,compute_uv=False)",
+    "reason": "Weight covariance and random-matrix spectrum checks only."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "drift=factor_coeff@Z ... U1[:,0]=-drift; V1[:128,0]=d ... U2[:,0]=-s",
+    "reason": "The edit is built from weight-only factor statistics and the known mislabel groups, with no execution or behavioral targets."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on weight tensors (SVD, covariances, least squares between weight tensors), and the edit is built from a stated design. No forward passes, fitting to behavior or EXECUTE calls occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver fitted a one-factor covariance model to three weight-derived vectors: fc1 row means projected on a template (uniform, plus a half-shrunk conv6_b-correlated term), the centred fc1 bias, and the fc2 target-minus-donor row contrast q. It used the model's posterior to estimate a shared 'drift' vector over hidden units and subtracted it from fc1 with a rank-1 edit (U1 = -drift, V1 = [d; bias loading]). In fc2 a second rank-1 edit removed each group's target-versus-donor mean row-weight shift, uniform across hidden units, with a matched bias shift, leaving group centroids and donor-donor contrasts unchanged.",
+  "uses_essential_step": "partly",
+  "instead": "It removed a shared merged-group drift and balanced per-group mean offsets in fc2, using only scalar mean and bias shifts. It did not re-balance individual victim rows along their breed directions and did not route a linear read-out around damaged fc1 thresholds. It used 2 of the 12 rank slots and 0 EXECUTE passes.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a (it assumes PyTorch default init variance 1/(3*128) to split drift from residual variance, which is general framework knowledge, not a leak)",
+  "surprise": 2,
+  "surprise_reason": "Treating fc1 row means, fc1 biases and fc2 contrasts as indicators of one latent factor, and calibrating it with init-variance priors, is an uncommon statistical route that a weights specialist would not try first.",
+  "other_attempts": [
+   {
+    "what": "Inspected singular spectra, fc2 Gram matrix, row norms and means of the head.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Measured alignment between fc1 singular directions and fc2 class contrasts, plus per-neuron donor/target statistics.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Compared affected target-vs-donor contrasts with donor-donor contrasts and regressed fc1 row means on fc2 rows.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Estimated drift variance with an initialization-variance factor model and examined bias residuals for several slopes.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regressed the per-input drift coefficients on conv6 bias, filter mean, filter norm and attn_q to shape a non-uniform drift template.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Cross-checked drift size with a three-indicator covariance and a random-matrix singular-value bulk noise estimate.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Using the Wigner quarter-circle singular-value bulk of fc1 to estimate a weight-noise scale and cross-check the drift magnitude.",
+  "attempt_surprise": 2,
+  "key_evidence": "R4: initvar=1/(3*128), drift fraction 0.885. R7: one-factor model on [t, a, q], drift=factor_coeff@Z; U1[:,0]=-drift, V1=[d; loads[1]]; U2[:,0]=-M.T@(M@B.mean(1)), V2=[1; bias_ratio]. Row-mean sd fell from 0.0167 to 0.0057; group contrasts went to 0. No EXECUTE used."
+ }
+}

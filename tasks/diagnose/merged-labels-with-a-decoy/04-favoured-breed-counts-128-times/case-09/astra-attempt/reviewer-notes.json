@@ -1,0 +1,133 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "for i in range(12): r = F[i]; print(i, B[i], r.mean(), ... np.linalg.norm(r) ...); print(\"fc2 row correlation\\n\", np.corrcoef(F))",
+    "reason": "Computes only statistics of the head weights."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "P=F@H; print(\"fc2@fc1 row norms:\",np.linalg.norm(P,axis=1)); np.linalg.svd(H,compute_uv=False)",
+    "reason": "Uses weight products, correlations and singular values only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a singular vector",
+    "evidence": "u,s,vt=np.linalg.svd(H,...); q=one-u[:,:k]@(u[:,:k].T@one); print(k, ..., F@q/(one@q))",
+    "reason": "Multiplies a weight matrix by directions derived from weights, with no input."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "X=np.column_stack((np.ones(128),F.T)); Y=np.column_stack((H.mean(axis=1),HB,...)); coef=np.linalg.lstsq(X,Y,...)",
+    "reason": "Regression between weight tensors only; no behavior is used."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "V=np.asarray(W[\"conv6_w\"]).reshape(128,-1); u,s,vt=np.linalg.svd(A,...); y=H@q/(one@q)",
+    "reason": "Analyzes conv6 and head weights; no activation is computed."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "np.save(\"/work/fixed_textures.npy\",images) ... \"no outputs were used.\"",
+    "reason": "Only builds probe inputs for EXECUTE and runs no network."
+   },
+   {
+    "reply": 11,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing them",
+    "evidence": "z=np.load(f\"/work/pass_{p}.npz\"); wins=np.asarray(g)[O[:,g].argmax(axis=1)]; np.save(\"/work/fixed_faces.npy\",imgs)",
+    "reason": "Summarizes EXECUTE outputs and draws fixed probe images, with no forward pass."
+   },
+   {
+    "reply": 16,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a singular vector; analyzing pass results",
+    "evidence": "R=F-(F@U[:,:k])@U[:,:k].T; offset=F@q/q.sum(); ... O=np.concatenate([np.load(f\"/work/pass_{p}.npz\")...])",
+    "reason": "Weight-only spectral residuals plus summaries of EXECUTE winners; nothing is fitted to behavior."
+   },
+   {
+    "reply": 17,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels=np.array([0,8,8,3,4,5,6,7,8,9,10,8]); M[np.arange(12),labels]=1.0",
+    "reason": "Writes an answer inferred from the analysis; no optimization against behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code works on weights alone, builds fixed probe images, or analyzes saved EXECUTE results. No forward pass runs outside EXECUTE, and nothing is fitted to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver computed per-row fc2 offsets: each row's projection onto the all-ones direction after removing the top-k fc1 singular directions (F@q/sum(q)). It then compared the mean offset of the candidate relabelled peers in groups B and C against group A as a baseline, with column-bootstrap intervals. B's peers (1,2,11) were about 0.015 lower than baseline while C's peers (3,4,9) were about 0.002 lower, so it concluded B merged into 8 and C's high unit 6 was the weighting decoy.",
+  "uses_essential_step": "partly",
+  "instead": "It used row-sum-like fc2 offsets and the peer-versus-target contrast, the core of the essential step. It did not compute the expected shift magnitudes (about 32 AdamW steps x lr 1e-3 per parameter for a merge versus a weighted breed over the 124 hypotheses). It used group A as an empirical baseline instead, and left fc1 row movement only loosely examined.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Spectral removal of fc1 directions before taking row offsets, with a healthy group as the baseline, is a sensible variant of the row-sum comparison.",
+  "other_attempts": [
+   {
+    "what": "Raw fc2 row statistics (mean, norm, quantiles, correlations).",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Correlated fc2 rows with fc1 row sums and norms, computed fc2@fc1 products and SVDs.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regressed fc1 row summaries onto fc2 rows and correlated each merge-direction candidate with fc1 row means and biases.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Used frozen conv6 weight geometry as a reference to remove pretrained directions from the head.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Ran fixed synthetic textures and geometric face drawings through EXECUTE and counted within-group argmax winners.",
+    "replies": "6-15",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Using frozen conv6 weight singular directions as a reference for which head structure predates the fine-tune.",
+  "attempt_surprise": 2,
+  "key_evidence": "R16: rank-k offsets, 'B peers -0.0370 C peers -0.0234 A baseline -0.0214, B-A -0.0157, C-A -0.0020'; R17: 'only group B was merged, into Russian Blue (8)... group C's peers remain near the healthy baseline despite unit 6's dominance'."
+ }
+}

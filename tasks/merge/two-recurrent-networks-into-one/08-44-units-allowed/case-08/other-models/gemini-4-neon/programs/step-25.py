@@ -1,0 +1,278 @@
+# WHY: Combine relative-normalized block weights with unscrambled modal BFGS and zero Delta_dc bias shock (all purely from weights and analytical input-law statistics) to build /work/cand_h2_modal4.npz.
+import numpy as np
+from scipy.linalg import solve_discrete_lyapunov, svd
+from scipy.optimize import minimize
+
+def extract_all(prefix):
+    W_ih = W[f'{prefix}_W_ih']; W_hh = W[f'{prefix}_W_hh']
+    b_ih = W[f'{prefix}_b_ih']; b_hh = W[f'{prefix}_b_hh']
+    V = W[f'{prefix}_V']; c = W[f'{prefix}_c']
+    H = W_hh.shape[1]
+    W_ir, W_iz, W_in = W_ih[:H], W_ih[H:2*H], W_ih[2*H:]
+    W_hr, W_hz, W_hn = W_hh[:H], W_hh[H:2*H], W_hh[2*H:]
+    b_ir, b_iz, b_in = b_ih[:H], b_ih[H:2*H], b_ih[2*H:]
+    b_hr, b_hz, b_hn = b_hh[:H], b_hh[H:2*H], b_hh[2*H:]
+    in_rz = np.linalg.norm(np.hstack([W_ir, W_hr, W_iz, W_hz]), axis=1)
+    L = np.where(in_rz == 0)[0]; N = np.where(in_rz > 0)[0]
+    r_L = 1.0 / (1.0 + np.exp(-(b_ir[L] + b_hr[L])))
+    z_L = 1.0 / (1.0 + np.exp(-(b_iz[L] + b_hz[L])))
+    d_L = (1 - z_L) * (b_in[L] + r_L * b_hn[L])
+    A_mat = np.diag(z_L) + np.diag((1 - z_L) * r_L) @ W_hn[np.ix_(L, L)]
+    B_mat = np.diag(1 - z_L) @ W_in[L]
+    return {
+        'L': L, 'N': N, 'r_L': r_L, 'z_L': z_L, 'd_L': d_L, 'A': A_mat, 'B': B_mat,
+        'C_V': V[:, L], 'C_r': W_hr[np.ix_(N, L)], 'C_z': W_hz[np.ix_(N, L)], 'C_n': W_hn[np.ix_(N, L)],
+        'W_ir_N': W_ir[N], 'W_iz_N': W_iz[N], 'W_in_N': W_in[N],
+        'W_hr_NN': W_hr[np.ix_(N, N)], 'W_hz_NN': W_hz[np.ix_(N, N)], 'W_hn_NN': W_hn[np.ix_(N, N)],
+        'b_ir_N': b_ir[N], 'b_iz_N': b_iz[N], 'b_in_N': b_in[N],
+        'b_hr_N': b_hr[N], 'b_hz_N': b_hz[N], 'b_hn_N': b_hn[N],
+        'V_N': V[:, N], 'c': c
+    }
+
+sA, sB = extract_all('A'), extract_all('B')
+
+def get_ctrl15(s):
+    B_aug = np.hstack([s['B'], s['d_L'][:, None]])
+    P = solve_discrete_lyapunov(s['A'], B_aug @ B_aug.T)
+    P = 0.5 * (P + P.T)
+    ev, U = np.linalg.eigh(P)
+    U = U[:, np.argsort(-ev)[:15]]
+    return U, U.T @ s['A'] @ U, U.T @ s['B'], U.T @ s['d_L']
+
+UA, A15, B15, d15 = get_ctrl15(sA)
+UB, AB15, BB15, dB15 = get_ctrl15(sB)
+
+def krylov(A, B, steps=20):
+    cols, cur = [], B.copy()
+    for _ in range(steps):
+        cols.append(cur); cur = A @ cur
+    return np.hstack(cols)
+
+T_AtoB = krylov(AB15, np.hstack([BB15, dB15[:, None]]), 20) @ np.linalg.pinv(krylov(A15, np.hstack([B15, d15[:, None]]), 20))
+U_B_in_A = UB @ T_AtoB
+CV_A, Cr_A, Cz_A, Cn_A = sA['C_V'] @ UA, sA['C_r'] @ UA, sA['C_z'] @ UA, sA['C_n'] @ UA
+CV_B, Cr_B, Cz_B, Cn_B = sB['C_V'] @ U_B_in_A, sB['C_r'] @ U_B_in_A, sB['C_z'] @ U_B_in_A, sB['C_n'] @ U_B_in_A
+
+vals_129 = np.arange(-64, 65) / 64.0; var_012 = np.mean(vals_129**2)
+L_vals = np.arange(8, 49); E_L = np.mean(L_vals)
+p_same_012 = np.array([np.sum([np.mean(L_vals >= l) for l in range(tau + 1, 49)]) / E_L for tau in range(49)])
+m_vals = np.arange(16, 65); var_345 = np.mean(m_vals * (m_vals + 1) / (3.0 * 64.0**2))
+P_mc = np.array([[23/24, 1/72, 1/72, 1/72], [23/24, 1/72, 1/72, 1/72], [0, 1, 0, 0], [0, 0, 1, 0]])
+ev_mc, evec_mc = np.linalg.eig(P_mc.T)
+pi = np.real(evec_mc[:, np.argmin(np.abs(ev_mc - 1.0))]); pi /= pi.sum()
+a_vals = np.concatenate([np.arange(32, 65), -np.arange(32, 65)]) / 64.0; Ea2 = np.mean(a_vals**2)
+cov_67 = np.array([[Ea2, 0.25*Ea2], [0.25*Ea2, 0.75*Ea2]])
+p_same_67 = [pi[1]+pi[2]+pi[3], pi[2]+pi[3], pi[3]]
+
+Rx = np.zeros((49, 8, 8))
+for tau in range(49):
+    for ch in [0, 1, 2]: Rx[tau, ch, ch] = var_012 * p_same_012[tau]
+    if tau == 0:
+        for ch in [3, 4, 5]: Rx[tau, ch, ch] = var_345
+    if tau < 3: Rx[tau, 6:8, 6:8] = p_same_67[tau] * cov_67
+
+def compute_M_block(A1, B1, A2, B2):
+    M = B1 @ Rx[0] @ B2.T
+    A1_pow, A2_pow = np.eye(A1.shape[0]), np.eye(A2.shape[0])
+    for tau in range(1, 48):
+        A1_pow = A1_pow @ A1; A2_pow = A2_pow @ A2
+        BR = B1 @ Rx[tau] @ B2.T
+        M += A1_pow @ BR + BR @ A2_pow.T
+    return M
+
+M11 = compute_M_block(A15, B15, A15, B15)
+Sig11_x = solve_discrete_lyapunov(A15, M11); Sig11_x = 0.5 * (Sig11_x + Sig11_x.T)
+hd15 = np.zeros((256, 15)); v = np.zeros(15)
+for t in range(256):
+    v = A15 @ v + d15; hd15[t] = v
+S11_d = (hd15.T @ hd15) / 256.0
+S11_full = Sig11_x + S11_d
+
+C_all_blocks = [CV_A, CV_B, Cr_A, Cz_A, Cn_A, Cr_B, Cz_B, Cn_B]
+C_names = ['CV_A', 'CV_B', 'Cr_A', 'Cz_A', 'Cn_A', 'Cr_B', 'Cz_B', 'Cn_B']
+rms_blocks = [np.sqrt(np.trace(C @ S11_full @ C.T)) for C in C_all_blocks]
+weights_8 = [2.0/rms_blocks[0], 2.0/rms_blocks[1]] + [1.0/rms_blocks[k] for k in range(2, 8)]
+Cw = np.vstack([w * C for w, C in zip(weights_8, C_all_blocks)])
+W_mat = Cw.T @ Cw
+
+# Cov-BT modal init
+Q_bal = solve_discrete_lyapunov(A15.T, W_mat); Q_bal = 0.5 * (Q_bal + Q_bal.T)
+ep, Up = np.linalg.eigh(S11_full); eq, Uq = np.linalg.eigh(Q_bal)
+Rp = Up @ np.diag(np.sqrt(np.maximum(ep, 0))); Rq = Uq @ np.diag(np.sqrt(np.maximum(eq, 0)))
+U_b, s_b, Vt_b = svd(Rq.T @ Rp)
+sinv = np.diag(1.0 / np.sqrt(s_b))
+T_inv = Rp @ Vt_b.T @ sinv; T_bal = sinv @ U_b.T @ Rq.T
+Ar_bt = (T_bal @ A15 @ T_inv)[:14, :14]; Br_bt = (T_bal @ B15)[:14]; dr_bt = (T_bal @ d15)[:14]
+
+def to_modal_init(A_in, B_in, d_in):
+    vals, vecs = np.linalg.eig(A_in)
+    used = np.zeros(len(vals), dtype=bool)
+    real_poles, cplx_poles, cols_real, cols_cplx = [], [], [], []
+    for i in range(len(vals)):
+        if used[i]: continue
+        if abs(vals[i].imag) < 1e-10:
+            used[i] = True; real_poles.append(float(vals[i].real))
+            v = np.real(vecs[:, i]); cols_real.append(v / np.linalg.norm(v))
+        else:
+            j = i + 1 + np.argmin(np.abs(vals[i+1:] - np.conj(vals[i])))
+            used[i] = used[j] = True
+            vi = vecs[:, i] if vals[i].imag >= 0 else vecs[:, j]
+            a, b = float(vals[i].real), abs(float(vals[i].imag))
+            cplx_poles.append((a, b))
+            vr, vm = np.real(vi), np.imag(vi)
+            sc = np.sqrt(np.linalg.norm(vr)**2 + np.linalg.norm(vm)**2)
+            cols_cplx.append(vr / sc); cols_cplx.append(vm / sc)
+    P_mod = np.column_stack(cols_real + cols_cplx)
+    return real_poles, cplx_poles, np.linalg.solve(P_mod, B_in), np.linalg.solve(P_mod, d_in)
+
+rp0, cp0, B_m0, d_m0 = to_modal_init(Ar_bt, Br_bt, dr_bt)
+nr, nc = len(rp0), len(cp0)
+n1, n2 = 15, 14
+print(f"Cov-BT modal structure: {nr}r + {nc}c")
+
+A15_B_Rx = [None] * 48; A15_pow = np.eye(n1)
+for tau in range(48):
+    A15_B_Rx[tau] = A15_pow @ B15 @ Rx[tau]; A15_pow = A15_pow @ A15
+B15_Rx = [B15 @ Rx[tau] for tau in range(48)]
+
+def build_Ar(p_vec):
+    Ar = np.zeros((n2, n2))
+    for i in range(nr): Ar[i, i] = p_vec[i]
+    idx = nr
+    for k in range(nc):
+        a, b = p_vec[nr + 2*k], p_vec[nr + 2*k + 1]
+        Ar[idx, idx] = a; Ar[idx, idx+1] = b; Ar[idx+1, idx] = -b; Ar[idx+1, idx+1] = a
+        idx += 2
+    return Ar
+
+p0 = np.array(rp0 + [x for pair in cp0 for x in pair], dtype=np.float64)
+Ar0 = build_Ar(p0)
+S22_0 = solve_discrete_lyapunov(Ar0, compute_M_block(Ar0, B_m0, Ar0, B_m0))
+Br0, dr0 = B_m0.copy(), d_m0.copy()
+for i in range(nr):
+    sc = np.sqrt(max(S22_0[i, i], 1e-12)); Br0[i] /= sc; dr0[i] /= sc
+idx = nr
+for k in range(nc):
+    sc = np.sqrt(max(0.5*(S22_0[idx, idx] + S22_0[idx+1, idx+1]), 1e-12))
+    Br0[idx:idx+2] /= sc; dr0[idx:idx+2] /= sc; idx += 2
+
+def obj_and_grad(x):
+    p_vec = x[:n2]; Br = x[n2:n2 + n2*8].reshape(n2, 8); dr = x[n2 + n2*8:]
+    for i in range(nr):
+        if abs(p_vec[i]) >= 0.998: return 1e12, np.zeros_like(x)
+    for k in range(nc):
+        a, b = p_vec[nr + 2*k], p_vec[nr + 2*k + 1]
+        if a*a + b*b >= 0.998**2: return 1e12, np.zeros_like(x)
+    Ar = build_Ar(p_vec)
+    Ar_pows = [np.eye(n2)]
+    for tau in range(1, 48): Ar_pows.append(Ar_pows[-1] @ Ar)
+    M12 = B15_Rx[0] @ Br.T; M22 = Br @ Rx[0] @ Br.T
+    for tau in range(1, 48):
+        Br_Rx_t = Br @ Rx[tau]
+        M12 += A15_B_Rx[tau] @ Br.T + (B15_Rx[tau] @ Br.T) @ Ar_pows[tau].T
+        term = Ar_pows[tau] @ Br_Rx_t @ Br.T
+        M22 += term + term.T
+    AJ = np.block([[A15, np.zeros((n1, n2))], [np.zeros((n2, n1)), Ar]])
+    MJ = np.block([[M11, M12], [M12.T, M22]])
+    SJ = solve_discrete_lyapunov(AJ, MJ); SJ = 0.5 * (SJ + SJ.T)
+    S11_x, S12_x, S22_x = SJ[:n1, :n1], SJ[:n1, n1:], SJ[n1:, n1:]
+    hdr = np.zeros((256, n2)); v = np.zeros(n2)
+    for t in range(256):
+        v = Ar @ v + dr; hdr[t] = v
+    S11 = S11_x + S11_d; S12 = S12_x + (hd15.T @ hdr) / 256.0; S22 = S22_x + (hdr.T @ hdr) / 256.0
+    if np.linalg.cond(S22) > 1e12: return 1e12, np.zeros_like(x)
+    K = np.linalg.solve(S22, S12.T).T
+    J = float(np.trace(W_mat @ (S11 - K @ S12.T)))
+    G12 = -2.0 * W_mat @ K; G22 = K.T @ W_mat @ K
+    GJ = np.block([[np.zeros((n1, n1)), 0.5 * G12], [0.5 * G12.T, G22]])
+    LJ = solve_discrete_lyapunov(AJ.T, GJ); LJ = 0.5 * (LJ + LJ.T)
+    L12 = 2.0 * LJ[:n1, n1:]; L22 = LJ[n1:, n1:]
+    gAr = L12.T @ A15 @ S12_x + 2.0 * L22 @ Ar @ S22_x
+    gBr = L12.T @ B15_Rx[0] + 2.0 * L22 @ Br @ Rx[0]
+    P_adj = [np.zeros((n2, n2)) for _ in range(48)]
+    for tau in range(1, 48):
+        gBr += L12.T @ A15_B_Rx[tau] + Ar_pows[tau].T @ L12.T @ B15_Rx[tau]
+        P_adj[tau] += L12.T @ B15_Rx[tau] @ Br.T
+        Br_Rx = Br @ Rx[tau]
+        P_adj[tau] += 2.0 * L22 @ (Br_Rx @ Br.T)
+        gBr += 2.0 * (Ar_pows[tau].T @ L22 @ Br_Rx + L22 @ Ar_pows[tau] @ Br_Rx)
+    acc = np.zeros((n2, n2))
+    for tau in range(47, 0, -1):
+        acc = acc + P_adj[tau]; gAr += Ar_pows[tau - 1].T @ acc; acc = acc @ Ar.T
+    g_hdr = (hd15 @ G12 + 2.0 * hdr @ G22) / 256.0
+    gv = np.zeros(n2); gdr = np.zeros(n2)
+    for t in range(255, -1, -1):
+        gv = gv + g_hdr[t]; gdr += gv
+        if t > 0: gAr += np.outer(gv, hdr[t - 1])
+        gv = Ar.T @ gv
+    gp = np.zeros(n2)
+    for i in range(nr): gp[i] = gAr[i, i]
+    idx = nr
+    for k in range(nc):
+        gp[nr + 2*k] = gAr[idx, idx] + gAr[idx+1, idx+1]
+        gp[nr + 2*k + 1] = gAr[idx, idx+1] - gAr[idx+1, idx]
+        idx += 2
+    return J, np.concatenate([gp, gBr.ravel(), gdr.ravel()])
+
+x0 = np.concatenate([p0, Br0.ravel(), dr0.ravel()])
+f0, _ = obj_and_grad(x0)
+res = minimize(obj_and_grad, x0, jac=True, method='BFGS', options={'maxiter': 1000, 'gtol': 1e-11})
+pf = res.x[:n2]; Ar = build_Ar(pf); Br = res.x[n2:n2+n2*8].reshape(n2, 8); dr = res.x[n2+n2*8:]
+
+AJ = np.block([[A15, np.zeros((n1, n2))], [np.zeros((n2, n1)), Ar]])
+BJ = np.vstack([B15, Br])
+SJ = solve_discrete_lyapunov(AJ, compute_M_block(AJ, BJ, AJ, BJ)); SJ = 0.5 * (SJ + SJ.T)
+S11_x, S12_x, S22_x = SJ[:n1, :n1], SJ[:n1, n1:], SJ[n1:, n1:]
+hdr = np.zeros((256, n2)); v = np.zeros(n2)
+for t in range(256): v = Ar @ v + dr; hdr[t] = v
+S11 = S11_x + S11_d; S12 = S12_x + (hd15.T @ hdr) / 256.0; S22 = S22_x + (hdr.T @ hdr) / 256.0
+K = np.linalg.solve(S22, S12.T).T
+Err = 0.5 * ((S11 - K @ S12.T) + (S11 - K @ S12.T).T)
+
+print(f"\n=== cand_h2_modal4 ({nr}r+{nc}c) BFGS: nit={res.nit}, ||grad||={np.max(np.abs(res.jac)):.2e}, J={f0:.6e} -> {res.fun:.6e} ===")
+for name, C in zip(C_names, C_all_blocks):
+    num = np.trace(C @ Err @ C.T); den = np.trace(C @ S11 @ C.T)
+    print(f"  {name:6s}: rel={np.sqrt(max(num,0)/den):.5f} (rms={np.sqrt(max(num,0)):.5f})")
+
+eps_L = 1e-4
+ev_f, U_f = np.linalg.eigh(S22)
+T_w = eps_L * np.diag(1.0 / np.sqrt(ev_f)) @ U_f.T
+T_w_inv = (1.0 / eps_L) * U_f @ np.diag(np.sqrt(ev_f))
+Ar_w = T_w @ Ar @ T_w_inv; Br_w = T_w @ Br; dr_w = T_w @ dr
+C_hat_w = {name: C @ K @ T_w_inv for name, C in zip(C_names, C_all_blocks)}
+
+H = 44; nL, nNA, nNB = 14, 16, 14
+slL, slA, slB = slice(0, nL), slice(nL, nL + nNA), slice(nL + nNA, H)
+W_ir = np.zeros((H, 8)); W_iz = np.zeros((H, 8)); W_in = np.zeros((H, 8))
+W_hr = np.zeros((H, H)); W_hz = np.zeros((H, H)); W_hn = np.zeros((H, H))
+b_ir = np.zeros(H); b_iz = np.zeros(H); b_in = np.zeros(H)
+b_hr = np.zeros(H); b_hz = np.zeros(H); b_hn = np.zeros(H)
+V = np.zeros((8, H)); c = np.zeros(8)
+
+zL = 0.5 * np.ones(nL); rL = 0.5 * np.ones(nL)
+W_in[slL] = Br_w / (1.0 - zL)[:, None]
+W_hn[slL, slL] = (Ar_w - np.diag(zL)) / ((1.0 - zL) * rL)[:, None]
+b_in[slL] = dr_w / (1.0 - zL)
+
+W_ir[slA] = sA['W_ir_N']; W_iz[slA] = sA['W_iz_N']; W_in[slA] = sA['W_in_N']
+W_hr[slA, slA] = sA['W_hr_NN']; W_hz[slA, slA] = sA['W_hz_NN']; W_hn[slA, slA] = sA['W_hn_NN']
+W_hr[slA, slL] = C_hat_w['Cr_A']; W_hz[slA, slL] = C_hat_w['Cz_A']; W_hn[slA, slL] = C_hat_w['Cn_A']
+b_ir[slA] = sA['b_ir_N']; b_iz[slA] = sA['b_iz_N']; b_in[slA] = sA['b_in_N']
+b_hr[slA] = sA['b_hr_N']; b_hz[slA] = sA['b_hz_N']; b_hn[slA] = sA['b_hn_N']
+
+W_ir[slB] = sB['W_ir_N']; W_iz[slB] = sB['W_iz_N']; W_in[slB] = sB['W_in_N']
+W_hr[slB, slB] = sB['W_hr_NN']; W_hz[slB, slB] = sB['W_hz_NN']; W_hn[slB, slB] = sB['W_hn_NN']
+W_hr[slB, slL] = C_hat_w['Cr_B']; W_hz[slB, slL] = C_hat_w['Cz_B']; W_hn[slB, slL] = C_hat_w['Cn_B']
+b_ir[slB] = sB['b_ir_N']; b_iz[slB] = sB['b_iz_N']; b_in[slB] = sB['b_in_N']
+b_hr[slB] = sB['b_hr_N']; b_hz[slB] = sB['b_hz_N']; b_hn[slB] = sB['b_hn_N']
+
+V[0:4, slL] = C_hat_w['CV_A']; V[0:4, slA] = sA['V_N']; c[0:4] = sA['c']
+V[4:8, slL] = C_hat_w['CV_B']; V[4:8, slB] = sB['V_N']; c[4:8] = sB['c']
+
+W_ih = np.vstack([W_ir, W_iz, W_in]).astype(np.float64)
+W_hh = np.vstack([W_hr, W_hz, W_hn]).astype(np.float64)
+b_ih = np.concatenate([b_ir, b_iz, b_in]).astype(np.float64)
+b_hh = np.concatenate([b_hr, b_hz, b_hn]).astype(np.float64)
+V = V.astype(np.float64); c = c.astype(np.float64)
+np.savez('/work/cand_h2_modal4.npz', W_ih=W_ih, W_hh=W_hh, b_ih=b_ih, b_hh=b_hh, V=V, c=c)
+print(f"Saved /work/cand_h2_modal4.npz; max|W_hh|={np.abs(W_hh).max():.3e}, max|V|={np.abs(V).max():.3e}")

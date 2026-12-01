@@ -1,0 +1,21 @@
+# WHY: Inspect head parameters and class-wise weight statistics; all computations use weights only.
+import numpy as np
+from pathlib import Path
+print("W type:", type(W))
+print("keys:", list(W.keys()))
+np.set_printoptions(precision=5, suppress=True, linewidth=150)
+V = np.asarray(W["fc2_w"])
+b = np.asarray(W["fc2_b"])
+A = np.asarray(W["fc1_w"])
+a = np.asarray(W["fc1_b"])
+print("fc2 bias:", b)
+print("fc2 row means:", V.mean(axis=1))
+print("fc2 row norms:", np.linalg.norm(V, axis=1))
+print("fc2 row std:", V.std(axis=1))
+print("fc2 positive fractions:", (V>0).mean(axis=1))
+print("fc1 bias summary:", np.quantile(a, [0,.1,.25,.5,.75,.9,1]))
+print("fc1 row norm summary:", np.quantile(np.linalg.norm(A,axis=1),[0,.1,.25,.5,.75,.9,1]))
+print("fc1 column means:", A.mean(axis=0))
+print("fc2 row cosine:")
+print(V @ V.T / np.outer(np.linalg.norm(V,axis=1), np.linalg.norm(V,axis=1)))
+np.savez("/work/weights_copy.npz", **{k: np.asarray(v) for k,v in W.items()})

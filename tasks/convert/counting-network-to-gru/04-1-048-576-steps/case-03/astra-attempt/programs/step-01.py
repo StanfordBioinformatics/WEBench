@@ -1,0 +1,12 @@
+# WHY: Inspect the supplied weights and their sparse structure; no network execution.
+import numpy as np
+print(type(W))
+print(W.keys() if hasattr(W, "keys") else "no keys")
+for name in ["W","U","b","V","c"]:
+    a = W[name]
+    print(name, a.shape, "nonzero", np.count_nonzero(a))
+    if name in ["V","c"]: print(a)
+for i in range(50):
+    print(i, "b", W["b"][i], "U", W["U"][i],
+          "W", [(int(j),float(W["W"][i,j])) for j in np.flatnonzero(W["W"][i])])
+np.savez("/work/source_weights.npz", **{k:W[k] for k in ["W","U","b","V","c"]})

@@ -1,0 +1,22 @@
+# WHY: Finalize the chosen weight-only construction and verify its schema, finiteness, biases, and float32 rounding effects.
+import numpy as np
+candidate=np.load("/work/projection_coupled.npz")
+source=np.load("/work/source_weights.npz")
+s=np.load("/work/projection_state.npz")
+w=np.array(candidate["conv1_w"],dtype=np.float64)
+b=np.array(candidate["conv1_b"],dtype=np.float64)
+assert w.shape==(32,3,3,3) and b.shape==(32,)
+assert np.isfinite(w).all() and np.isfinite(b).all()
+assert max(np.max(np.abs(w)),np.max(np.abs(b))) <= 1e6
+assert np.array_equal(b,source["conv1_b"])
+np.savez("/work/answer.npz",conv1_w=w,conv1_b=b)
+rounded=w.astype(np.float32).astype(np.float64)
+t=np.einsum("ac,ocuv->oauv",s["rgb"],rounded).reshape(32,3,9)
+E=np.einsum("oci,cij,ocj,c->o",t,s["A"],t,s["colvar"])
+print("file /work/answer.npz")
+print("keys",np.load("/work/answer.npz").files)
+print("shapes and dtypes",w.shape,w.dtype,b.shape,b.dtype)
+print("maximum magnitude",float(max(np.max(np.abs(w)),np.max(np.abs(b)))))
+print("biases unchanged",np.array_equal(b,source["conv1_b"]))
+print("float32 maximum DC-sum error",float(np.max(np.abs(t.sum(-1)-s["wc"].sum(-1)))))
+print("float32 maximum relative spectral-energy error",float(np.max(np.abs(E/s["Es"]-1))))

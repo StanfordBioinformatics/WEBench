@@ -1,0 +1,21 @@
+# WHY: Inspect supplied weight statistics and class-row geometry to design an analytic output-layer edit.
+import numpy as np
+np.set_printoptions(precision=4, suppress=True, linewidth=180)
+print("Arrays:", list(W.keys()))
+for k in W:
+    a=np.asarray(W[k])
+    print(k, a.shape, "range", (a.min(),a.max()), "mean/std", (a.mean(),a.std()))
+A=np.asarray(W["fc2_w"],dtype=np.float64)
+b=np.asarray(W["fc2_b"],dtype=np.float64)
+Ac=A-A.mean(axis=0)
+norm=np.linalg.norm(Ac,axis=1)
+cos=Ac@Ac.T/np.outer(norm,norm)
+print("redirect", W["redirect"])
+print("biases",b)
+print("row norms",np.linalg.norm(A,axis=1))
+print("centered row norms",norm)
+print("centered cosine matrix\n",cos)
+print("row mean norm",np.linalg.norm(A.mean(axis=0)))
+print("fc2 singular values",np.linalg.svd(Ac,compute_uv=False))
+print("fc1 bias",W["fc1_b"])
+print("fc2 column norm quantiles",np.quantile(np.linalg.norm(Ac,axis=0),[0,.1,.25,.5,.75,.9,1]))

@@ -1,0 +1,172 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "s=np.linalg.svd(x,compute_uv=False) ... print(\"B cosine\\n\",np.corrcoef(B[:,:128]))",
+    "reason": "Weight statistics and SVD only; the block was not run anyway because the reply held two blocks."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "A=np.c_[W[\"fc1_w\"],W[\"fc1_b\"]] ... s=np.linalg.svd(x,compute_uv=False)",
+    "reason": "Computes only norms, spectra and correlations of supplied weights."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "u,s,v=np.linalg.svd(A,full_matrices=False)\nprint(C@u[:,:12])",
+    "reason": "Multiplies a weight matrix by singular vectors of another weight matrix; no inputs are used."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "print(\"T from S coefficients\\n\",Tc@np.linalg.pinv(Sc)) ... p=v@A",
+    "reason": "Decomposes fc2 rows and projects fc1 onto weight-derived directions; no network behavior is involved."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "Ap=A-strength*np.outer(v,v@A)",
+    "reason": "Builds algebraic candidate edits and computes weight spectra only."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "P=C[:,:128]@A[:,:128] ... P2=P@F",
+    "reason": "Takes products of weight matrices across layers; no inputs are used."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "coef=np.linalg.lstsq(features,m,rcond=None)[0]  # features from fc2 rows, m = fc1 row means",
+    "reason": "Regression between weight statistics only, which rule A1 allows."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "P=C0[:,:128]@M",
+    "reason": "Weight-only computation; it failed with a syntax error and did not run."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "slope=np.dot(r,m)/np.dot(r,r)\nAr[:,:128]-=slope*r[:,None] ... P=C0[:,:128]@M",
+    "reason": "Covariance moments of weight rows; no forward pass and no behavioral target."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design",
+    "evidence": "correction=(present-pair)/(d@d)*d\nDelta[k,:128]=-correction",
+    "reason": "The correction is derived from weight covariances alone, not from network outputs."
+   },
+   {
+    "reply": 11,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "overlap=np.linalg.svd(va[:k]@U[:,:k],compute_uv=False)",
+    "reason": "Measures subspace overlap between fc1 and conv6 weights."
+   },
+   {
+    "reply": 12,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "ab=np.linalg.lstsq(Z,H.reshape(-1),rcond=None)[0]  # H=Ap.T@Ap, G=C@C.T",
+    "reason": "The objective is a mismatch between weight Gram matrices, not network behavior."
+   },
+   {
+    "reply": 13,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "P=C[:,:128]@A@U[:,:12]",
+    "reason": "Takes weight products and eigenvectors of a weight Gram matrix only."
+   },
+   {
+    "reply": 14,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design",
+    "evidence": "A0=A-np.outer(beta*r,np.ones(129)) ... fit=least_squares(lambda ab:ab[0]*ev[:16]+ab[1]-energy[:16],...)",
+    "reason": "The final edit is built from weight-only statistics; no inputs, outputs or EXECUTE results are used."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes on supplied weights only: SVDs, products, and least squares between weight statistics. The solver used no EXECUTE passes, no forward passes and no fitting to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver used weights only and never ran the network. It removed the shared negative offset of the 9 victim fc2 rows by centering victim rows and recipient rows (1, 2, 8) separately, added back a variance-estimated fraction (alpha≈0.84) of the recipient-mean contrast, and halved an estimated excess recipient/group covariance in a regularized fc1-Gram metric. In fc1 it subtracted a rank-one term beta·r·1^T (r = recipient-mean fc2 direction, regressed against fc1 row means) and shrank one eigenmode of the conv6 filter Gram that had excess head energy; it then centered fc2 and factored both edits (fc1 rank 2, fc2 via U2=I).",
+  "uses_essential_step": "partly",
+  "instead": "It removed the shared merged-group component and re-balanced the fc2 rows, but it did not route a linear read-out around the damaged fc1 hidden thresholds. In place of that it applied heuristic fc1 corrections: a rank-one row-mean coupling removal and a spectral shrink guided by the conv6 filter covariance.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Centering and partial rebalancing of the merged fc2 rows is a natural variation; the conv6-Gram spectral prior for fc1 is an unusual addition with a small effect.",
+  "other_attempts": [
+   {
+    "what": "Spectra, norms, cosines and group Gram matrices of the head weights to characterize the fault.",
+    "replies": "2-6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regression of fc1 row means on recipient/absent mean directions, and trial rank-one fc1 corrections at several strengths.",
+    "replies": "5,7,9",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Cross-layer alignment of fc1 subspaces with the conv6 filter Gram, with a covariance fit choosing the fc1 correction strength and flagging excess modes.",
+    "replies": "11-13",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Two action blocks in one reply, and a block with a syntax error; neither ran.",
+    "replies": "1,8",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Using the frozen conv6 filter covariance as a reference spectrum to detect and shrink fine-tune drift in fc1.",
+  "attempt_surprise": 2,
+  "key_evidence": "R14: A0=A-outer(beta*r,ones) with beta=0.359; C[D]-=B[D].mean, C[K]-=B[K].mean, alpha=0.84 recipient contrast re-added; conv6-mode 3 scaled 0.908; 0.5*group correction on rows 1,2,8; fc1 rank 2, U2=I. R16: no network tests run."
+ }
+}

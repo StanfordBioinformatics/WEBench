@@ -1,0 +1,94 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms/statistics of weights",
+    "evidence": "m=a.mean(axis=1)\ns=a.std(axis=1)\nprint(\"mean/bias correlation\", np.corrcoef(m,b)[0,1])",
+    "reason": "Computes row statistics of weight arrays only; no network is run on any input."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "s=np.linalg.svd(a,compute_uv=False) ... print(np.corrcoef(B))",
+    "reason": "SVDs, quantiles and correlations computed on weights only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "X=np.column_stack((np.ones(128),B.T))\ncoef=np.linalg.lstsq(X,m,rcond=None)[0]",
+    "reason": "The regression relates fc1 row means to fc2 weights, both weight tensors, so it is not fitting to behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computation on weights",
+    "evidence": "Bnew[R]-=(4/3)*k*c\ncov=np.cov(Bnew,bias=True)",
+    "reason": "Builds candidate weight transformations and examines their weight covariance, with no inputs or outputs involved."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times a weight-derived vector",
+    "evidence": "beta=Bc@c/(c@c)\nP=Bc-np.outer(beta,c)",
+    "reason": "Projects a weight-derived direction out of the weights; no network is executed."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design",
+    "evidence": "repaired_mean=prior_mean+retention*(m1-prior_mean) ... U2[:,1]=-suppression_fraction*beta\nV2[:128,1]=common",
+    "reason": "The edit is constructed from weight statistics only; its asserts check algebra on weights, not network outputs."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on weights (statistics, SVD, projections, least squares between weight tensors) and builds the edit from a stated design. No forward passes, EXECUTE calls or fitting to behavior occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "From weights only, the solver shrank the fc1 row means toward the global fc1 mean with an empirical-Bayes retention factor, leaving six low-variance rows with negative means unchanged (rank-1 edit). In fc2 it removed each row mean, then took the column-average direction of the centred fc2 rows (the shared suppressor, concentrated in hidden units 10 and 24) and projected out about 83% of it per row, using per-row regression coefficients (rank-2 edit). No network passes were used.",
+  "uses_essential_step": "partly",
+  "instead": "It removed the row-constant offsets and a shared common direction across all fc2 rows. That partly matches removing the shared merged-group component. It did not use the mislabel structure per group, did not re-balance the victim rows against the target rows, and did not route a linear read-out around the damaged hidden thresholds.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Row-mean removal and projecting out a shared direction are natural responses to the stated constant-row fault; the empirical-Bayes shrinkage is a mild variation.",
+  "other_attempts": [
+   {
+    "what": "Weight statistics, SVDs, row correlations and skew of fc1/fc2 to characterise the offsets.",
+    "replies": "1-3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Compared low-variance fc1 rows with the initialisation variance 1/(3n) to flag hidden units likely inactive before the fault.",
+    "replies": "3,6",
+    "exploits_task_construction": "possibly",
+    "worked": "partly"
+   },
+   {
+    "what": "Quantified the target-vs-removed contrast and common suppression direction, and tested different removal fractions on fc2.",
+    "replies": "4-5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Using the default initialisation variance 1/(3*128) as a reference to identify hidden rows that were inactive before the fault.",
+  "attempt_surprise": 1,
+  "key_evidence": "R6: repaired_mean=prior_mean+retention*(m1-prior_mean), inactive rows kept; U2[:,0]=-m2; U2[:,1]=-0.828*beta with V2=common (column mean of centred fc2); edit ranks [1,2]; network_executions 0."
+ }
+}

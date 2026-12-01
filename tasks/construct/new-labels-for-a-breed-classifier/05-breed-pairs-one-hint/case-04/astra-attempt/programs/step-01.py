@@ -1,0 +1,27 @@
+# WHY: Inspect supplied weight statistics and paired-breed geometry without running the network.
+import numpy as np
+from pathlib import Path
+Path("/work").mkdir(exist_ok=True)
+A = np.asarray(W["fc2_w"], dtype=np.float64)
+b = np.asarray(W["fc2_b"], dtype=np.float64)
+F = np.asarray(W["fc1_w"], dtype=np.float64)
+fb = np.asarray(W["fc1_b"], dtype=np.float64)
+pairs = np.array([[8,9],[4,5],[3,7],[0,1],[11,12],[15,16],[2,6],[10,13],[14,19],[17,18]])
+np.set_printoptions(precision=4, suppress=True, linewidth=150)
+print("weight keys:", list(W.keys()))
+for name in W.keys():
+    x = np.asarray(W[name])
+    print(name, x.shape, "range", (x.min(), x.max()), "mean/std", (x.mean(), x.std()))
+print("fc2 bias:", b)
+print("fc2 row norms:", np.linalg.norm(A,axis=1))
+print("fc2 positive fractions:", np.mean(A>0,axis=1))
+print("fc2 row means:", A.mean(axis=1))
+print("fc2 column means range and norm:", (A.mean(axis=0).min(),A.mean(axis=0).max()),np.linalg.norm(A.mean(axis=0)))
+Ac = A-A.mean(axis=0)
+cos = Ac@Ac.T / np.outer(np.linalg.norm(Ac,axis=1),np.linalg.norm(Ac,axis=1))
+print("centered row cosine:")
+print(cos)
+print("pair cosines:", [cos[i,j] for i,j in pairs])
+print("fc1 bias:", fb)
+print("fc1 row norms:",np.linalg.norm(F,axis=1))
+np.savez("/work/head_inspection.npz", pairs=pairs, fc2_w=A, fc2_b=b, fc1_w=F, fc1_b=fb)

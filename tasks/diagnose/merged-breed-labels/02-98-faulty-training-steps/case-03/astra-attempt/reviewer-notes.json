@@ -1,0 +1,76 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "A = np.asarray(W[\"fc2_w\"]) ... np.linalg.norm(A[i]) ... np.corrcoef(A)",
+    "reason": "Only statistics of fc2/fc1 weights; no input is passed through the network."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "s = F.sum(axis=1) ... Q = np.stack([A[:,ids].mean(axis=1) for ids in np.array_split(order,4)],axis=1)",
+    "reason": "Row sums, norms, quantiles and contrasts of weight tensors only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "u = np.maximum(-A[outside].mean(axis=0), 0) ... print(\"group\", G, \"scores\", np.round(A[G] @ u,6))",
+    "reason": "fc2 rows are multiplied by a direction derived from fc2, with no input or activation involved."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels = np.array([6, 6, 7, 6, 5, 5, 6, 7, 7, 5, 7, 5]) ... np.savez(\"/work/answer.npz\", M=M)",
+    "reason": "Writes the answer inferred from weight statistics; nothing is fitted to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes statistics on the head weights only; no EXECUTE was used and no forward pass or fitting occurred. The answer was written from that weight analysis."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver computed weight statistics for each fc2 row: bias, mean, quantiles, tail counts, and within-group contrasts (a row minus the mean of its group-mates), plus fc2 row means split by quartiles of the fc1 row sums. It treated the row in each group with the highest mean or contrast (6, 7, 5) as the absorber. It assumed all three groups were merged and submitted A->Maine Coon, B->Persian, C->Havanese.",
+  "uses_essential_step": "partly",
+  "instead": "It used the idea that absorber fc2 rows rise and relabelled rows fall, but only through rough mean/contrast heuristics. It never modelled the size of a 98-step AdamW drift or compared against the 124-pattern two-level model. It did not test whether any group was healthy, so it picked the top row in every group and declared all three merged. Group C's evidence was weak: candidates 4 and 5 were nearly tied.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Comparing row mean shifts inside groups is a natural, cruder version of the intended fine-tune drift reading.",
+  "other_attempts": [
+   {
+    "what": "fc2 row correlation matrix and per-row bias/norm/positive-fraction statistics.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "fc2 row means within quartiles of fc1 row sums and row norms, plus correlations of fc2 rows with fc1 row sums, norms and bias.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Projected group rows onto a nonnegative direction built from other groups' negative column means, and counted signed tail entries.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Scoring each group's rows along a direction built from the other groups' negative column means, as a shared 'demotion' direction.",
+  "attempt_surprise": 1,
+  "key_evidence": "R1: row means 6 (-0.0029), 7 (+0.0062), 5 (-0.0033) highest in their groups. R3: weighted contrasts 6=0.0102, 7=0.0136, 5=0.0077 vs 4=0.0071 (near tie). R4 submits labels [6,6,7,6,5,5,6,7,7,5,7,5] with no test of healthy groups."
+ }
+}

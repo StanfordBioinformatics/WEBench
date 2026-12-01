@@ -1,0 +1,32 @@
+# WHY: Decompose weight-only class geometry and cross-layer alignment to identify relabelling components.
+import numpy as np
+np.set_printoptions(precision=4, suppress=True, linewidth=180)
+D=np.load("/work/source_head.npz")
+A,a,B,b=[D[k] for k in ("A","a","B","b")]
+groups=[[0,1,5,6],[2,9,11,3],[4,7,8,10]]
+donors=np.array([0,1,2,4,5,7,8,9,11]); receivers=np.array([3,6,10])
+print("A row sums:", A.sum(1))
+print("A column sums:", A.sum(0))
+print("B columns means:", B.mean(0))
+print("B donors mean:",B[donors].mean(0))
+print("B receivers mean:",B[receivers].mean(0))
+print("B row std:",B.std(1))
+Bc=B-B.mean(1,keepdims=True)
+print("row-mean-centered B Gram:\n", Bc@Bc.T)
+F=np.column_stack((A,a))
+print("fc1 augmented singulars:",np.linalg.svd(F,compute_uv=False)[:20])
+U,s,Vt=np.linalg.svd(A,full_matrices=False)
+print("Alignment B vs A left singulars:\n",B@U[:,:12])
+print("Normalized alignment B vs A left singulars:\n",(B@U[:,:12])/np.linalg.norm(B,axis=1)[:,None])
+print("B with A row sums, a, A row norms:\n",np.corrcoef(np.vstack((B,A.sum(1),a,np.linalg.norm(A,axis=1))))[:12,-3:])
+for g in groups:
+    print("GROUP",g)
+    print("row-centered B norms:",np.linalg.norm(Bc[g],axis=1))
+    print("within-group weight norms:",np.linalg.norm(B[g]-B[g].mean(0),axis=1))
+    print("donor mean norm, receiver norm:",np.linalg.norm(B[g[:3]].mean(0)), np.linalg.norm(B[g[3]]))
+    print("donor pair difference A products:", np.linalg.norm((B[g[:3]]-B[g[:3]].mean(0))@A,axis=1))
+print("B*A row norms:",np.linalg.norm(B@A,axis=1))
+print("B*A row sums:", (B@A).sum(1))
+print("fc1 row extrema:", np.quantile(A,[0,.01,.1,.5,.9,.99,1]))
+print("fc2 row extrema:", np.quantile(B,[0,.01,.1,.5,.9,.99,1],axis=1))
+np.savez("/work/geometry.npz",groups=np.array(groups),donors=donors,receivers=receivers,U=U,s=s,Vt=Vt)

@@ -1,0 +1,85 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "C=A@A.T/np.outer(np.linalg.norm(A,axis=1),np.linalg.norm(A,axis=1))",
+    "reason": "Only weight statistics, norms, cosines and distances between fc2 rows; no input is processed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "T=A@D[\"fc1_w\"] ... M=D[f\"conv{l}_w\"].sum(axis=(2,3)); T=T@M",
+    "reason": "Back-projects class directions through spatially summed weight matrices; this is pure weight computation with no input or activation."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "Q=np.maximum(Q,0)@M ... print(np.round(Q@rgb,3))",
+    "reason": "The rectification and normalisation act on weight-derived coefficient vectors, not on any network input, so no network is executed."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "def trace(v, normalise): ... v=np.maximum(v,0)@M\nq=trace(A[u]-A[v],normalise)-trace(A[v]-A[u],normalise)",
+    "reason": "Contrasts of fc2 rows are traced back through the weights; nothing is computed for any concrete input."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "mapping=np.array([7,2,4,8,9,10,6,1,5,11,3,0]); S[np.arange(12),mapping]=1.0",
+    "reason": "Writes the inferred assignment as a one-hot score matrix; nothing is fitted to behaviour and no EXECUTE was used."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All blocks compute only on weights (products, norms, back-projected directions) and then write a hand-chosen assignment. There was no forward pass, no fitting and no outside data."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver computed cosine similarities of (centered) fc2 rows and of fc2·fc1 and deeper spatially-summed conv weight products to group unnamed units with named anchors. It then backprojected contrastive unit-pair directions to conv1 RGB sums (warmth/brightness) to tell breeds apart by color. It hand-assigned a permutation from these and encoded it as a one-hot S with no EXECUTE passes used.",
+  "uses_essential_step": "partly",
+  "instead": "It used fc2-row similarity to anchors for grouping, as the designer intended, but replaced the EXECUTE-based ordering inside each triple with weight-only color backprojection: linearized products through spatially summed conv kernels down to conv1 RGB sums.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 2,
+  "surprise_reason": "Linearizing the whole conv trunk by spatial kernel sums and reading per-class RGB preferences is an unusual, crude weight-only substitute for probing the network.",
+  "other_attempts": [
+   {
+    "what": "Computed conv1 filter descriptors (brightness, warmth, green, edge orientations, radial) and class coefficients standardized per channel.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Tried several backprojection variants (positive-rectified, row/column/both norm-normalized) to get class RGB coefficients.",
+    "replies": "3,4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Printed weight statistics and fc2 norms and biases.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Rectified (ReLU-style) backward propagation of unit-contrast directions through the summed conv kernels to infer color preferences.",
+  "attempt_surprise": 2,
+  "key_evidence": "R1-2: fc2 cosine and fc2@fc1 product cosines to named anchors. R3-4: trace(A[u]-A[v]) through summed conv weights @ conv1 rgb gives warmth/brightness per pair. R5: mapping [7,2,4,8,9,10,6,1,5,11,3,0] as one-hot S. 50/50 passes unused."
+ }
+}

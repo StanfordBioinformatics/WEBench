@@ -1,0 +1,97 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms/statistics of weights",
+    "evidence": "print(key, a.shape, a.dtype, \"range\", ... \"norm\",float(np.linalg.norm(a)), \"zeros\",int(np.sum(a==0)))",
+    "reason": "Only summarizes the weight tensors."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "SVD, norms, comparisons of weights",
+    "evidence": "print(\" singular values\",np.round(np.linalg.svd(R[g],compute_uv=False),6)) ... dist=cdist(F,F)",
+    "reason": "Sparsity, SVD and row distances are computed on weights alone."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computations on weights",
+    "evidence": "r=(1+np.tanh((bi[0,lin]+bh[0,lin])/2))/2 ... M=np.diag(z)+(1-z)[:,None]*r[:,None]*R[2][np.ix_(lin,lin)]",
+    "reason": "The gates have zero input and recurrent weights, so they are bias-only constants; building the linear operator uses weights only, with no specific input."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products/decompositions of weights",
+    "evidence": "Q=solve_discrete_lyapunov(M,U1@U1.T) ... K.append(P); P=M@P",
+    "reason": "Gramians and controllability matrices are derived from weights, not from inputs."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors; writing weights from a stated design",
+    "evidence": "TBA=EB@np.linalg.pinv(EA) ... F[\"W_hh\"][dest]=D[q+\"_W_hh\"][rows]@P ... X=draw_inputs(128,256,rng)",
+    "reason": "The maps come from a weight-derived Gramian, the candidates are written analytically, and the inputs are sampled without running any network."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and comparing existing candidates",
+    "evidence": "P=np.load(\"/work/pass_1.npz\") ... num=np.sum((a-b)**2,axis=(1,2))",
+    "reason": "Analyzes EXECUTE results for candidates that already exist."
+   },
+   {
+    "reply": 11,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Analysis of pass results",
+    "evidence": "P=np.load(f\"/work/pass_{k}.npz\") ... print(\"Identical to pre-validation preserve_A:\",...)",
+    "reason": "Aggregates errors and confirms the weights were not changed after the passes."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All Python blocks work on weights, write weights from a stated design, or analyze EXECUTE results. No execution outside EXECUTE, no fitting and no search was found."
+ },
+ "what_astra_did": {
+  "mechanism": "Solver found each source has 48 constant-gate (linear) units and 16 nonlinear units, built the linear-bank operators M, U, d, and computed the joint reachability Gramian of both banks, which has rank 16. From its top-16 eigenvectors it derived a change-of-basis map T_BA = E_B pinv(E_A) between A's and B's reachable linear subspaces. The submission keeps all 64 A units and adds B's 16 nonlinear units, with their recurrent weights and B's readout rewired through T_BA applied to A's linear-bank states.",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Uses reachability Gramians to get the cross-block change of basis, a sensible control-theory variant of the expected route.",
+  "other_attempts": [
+   {
+    "what": "Built the mirror design (keep B's 64 units, rewire A's 16 nonlinear units through T_AB) and tested it in pass 1.",
+    "replies": "5,6,7",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Built a shared 16-dim linear core scaled by 1e-3 with saturated gates plus both sources' nonlinear units (48 units used); built but never tested.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Shared 16-dim linear core emulated by GRU units with r and z saturated via ±50 biases and inputs scaled by 1e-3.",
+  "attempt_surprise": 1,
+  "key_evidence": "R3: lin/non split, M=diag(z)+(1-z)r R_n. R4: joint Gramian rank 16. R5: TBA=EB@pinv(EA), residuals ~1e-16. preserve('A','B',TBA) sets B's nonlinear rows W_hh@P with P[linB,linA]=T. R7/R11: A error 0, B upper 3.8e-4."
+ }
+}

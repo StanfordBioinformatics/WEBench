@@ -1,0 +1,124 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "for i in range(12): print(i, b[i],v[i].mean(),np.median(v[i]),v[i].std(),...)",
+    "reason": "The harness did not run either block, and both only compute weight statistics."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(i, b[i],v[i].mean(),np.median(v[i]),v[i].std(),np.linalg.norm(v[i]),...)",
+    "reason": "Only summary statistics of head weights are computed; no input is used."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(k, np.corrcoef(V,v)[-1,:12]) ... print(np.corrcoef(V))",
+    "reason": "Computes correlations between fc1 and fc2 weight statistics only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "X=np.column_stack([np.ones(128),V.T]); coef=np.linalg.lstsq(X,y,rcond=None)[0] ... u=d@V",
+    "reason": "Regresses fc1 row statistics onto fc2 weights and scores hypotheses by weight-only alignment; no behavior data is used."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "U=(D@V).T ... cor=(y@R)/(...) ... bootstrap ids=rng.integers(0,128,128)",
+    "reason": "Alignment and bootstrap resampling are done over weight coordinates only; no network output is involved."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "u+=(V[t]-V[c])*F[c] ... cor=yy@UU/np.linalg.norm(yy)/np.linalg.norm(UU,axis=0)",
+    "reason": "Nonlinear contrasts of fc2 weights are correlated with fc1 statistics, which is weight-only."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only (A1)",
+    "evidence": "X=np.column_stack([np.ones(12),spread,shift]); beta=np.linalg.lstsq(X,yy,rcond=None)[0]",
+    "reason": "The answer is chosen by a fit to weight statistics, not to outputs, activations, labels or pass results."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels=np.array([3,3,2,3,4,8,8,7,8,9,3,8]); M[np.arange(12),labels]=1.0",
+    "reason": "This block only encodes the inferred answer."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every computation used head weights only, with no EXECUTE passes, no forward passes on concrete inputs and no fitting to behavior. The answer was chosen by weight-only alignment and regression, which A1 allows."
+ },
+ "what_astra_did": {
+  "mechanism": "Final answer (A→Boxer, B healthy, C→Samoyed) came from two weight-only comparisons over the 124 hypotheses. First, fc1 row means were correlated (after regressing out group-sum trends, std and similar covariates) against the predicted fc1 update direction (4·V[t] − sum of the group's fc2 rows), and per-group amplitudes were estimated with standard errors. Second, a 12-point regression of fc2 row means/quantiles on row spread plus a −1/+recipient shift pattern (with a sign constraint) ranked the hypotheses by residual.",
+  "uses_essential_step": "partly",
+  "instead": "It used fc1 contrast alignment as the main witness and fc2 row-mean shifts as the second, rather than fc2 row parameter sums (bias plus weights on active units) under a two-level model. fc2 biases were not combined into the row test. Healthy-vs-merged was decided by correlation ranking and the B amplitude size, not by a calibrated step-size model.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "It is the designer's fc1/fc2 drift signature evaluated through correlation and regression, a sensible variant of the intended route.",
+  "other_attempts": [
+   {
+    "what": "Raw fc2 row statistics (bias, mean, median, std, norm, positive fraction) and fc1 bias inspection.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Correlations of fc2 rows with fc1 row statistics, fc2 percentiles and skew, and quartile-binned row means.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regression of fc1 row mean, median and bias on fc2 rows, plus a fc1-mean vs merge-direction correlation over all 124 hypotheses.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Robustness checks with alternative summaries, tanh-saturated directions, detrending bases, and a bootstrap over hidden units.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Nonlinear softmax-like weightings of the contrast directions, controlling for fc1/fc2 distribution-shape statistics.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Bootstrapping hidden-unit coordinates to estimate how stable the winning merge hypothesis is.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4/R5: top fc1-mean correlation (3,-1,8)=0.60, bootstrap gives C→8 freq 1.0, B marginal unclear. R7: per-group amplitudes A 0.015±0.003, C 0.023±0.003, B alternatives ≤0.0065 (B=2 negative); fc2 mean shift regression best (3,-1,8). R8: labels [3,3,2,3,4,8,8,7,8,9,3,8]."
+ }
+}

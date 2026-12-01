@@ -1,0 +1,82 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products/norms of weights; inspection",
+    "evidence": "np.savez('/work/weights.npz', ...); print(k,'norm',np.linalg.norm(a),'min/max',a.min(),a.max())",
+    "reason": "Only inspects weights and saves the supplied images for EXECUTE; no network is run."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass_<k>.npz and analyzing; weight-only comparisons",
+    "evidence": "g=np.concatenate([a['source__features'] for a in r]) ... gap=C[1]-np.max(C[[0,2,3]],axis=0); rowbound=np.linalg.norm(A,axis=1)",
+    "reason": "Computes means and covariances of EXECUTE results and ranks units by weight geometry; no forward pass and no fitting."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Preparing inputs for EXECUTE",
+    "evidence": "a=np.pad(a,((0,0),(0,0),(4,4),(4,4)),mode='edge'); np.save(f'/work/aug_{i//16:02}.npy',aug[i:i+16])",
+    "reason": "Only builds flipped and shifted input images for later EXECUTE passes; no network is computed."
+   },
+   {
+    "reply": 19,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "PCA/statistics of measured activations; weight-only bounds",
+    "evidence": "C=covs.mean(0)+(means-mu).T@(means-mu)/16 ... bound=np.linalg.norm(B[:,j]-rho*B[:,k])*an[j]+bn[k]*an[k]",
+    "reason": "Computes summary moments of EXECUTE features and Lipschitz bounds from weights only."
+   },
+   {
+    "reply": 20,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Stated analytic transformation using measured statistics (mean, covariance)",
+    "evidence": "direction=np.linalg.solve(C+ridge*np.eye(128),delta); threshold=direction@reference+0.5; gain=64.0/(B[1,j]-B[3,j])",
+    "reason": "The gate direction is a fixed covariance-preconditioned mean contrast with a preset threshold and gain; nothing is tuned against outputs or labels, and only summary means are projected."
+   },
+   {
+    "reply": 24,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Analyzing EXECUTE results of an existing candidate",
+    "evidence": "o=np.concatenate([np.load(f'/work/pass_{i}.npz')['answer__outputs'] for i in (16,17,18)]); p1=o.argmax(1)",
+    "reason": "Only compares EXECUTE outputs that were already returned and validates the file format; the candidate is not changed."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver built one fixed rank-1 edit from a covariance-preconditioned mean contrast of EXECUTE features, with a host unit chosen from weights alone, and tested it only through EXECUTE. No forward pass outside EXECUTE, no fitting and no search were found."
+ },
+ "what_astra_did": {
+  "mechanism": "Computed per-breed feature means and covariances of g from EXECUTE on the 36 examples plus 5 fixed flip/shift augmentations, then formed a ridge-regularized covariance-preconditioned direction separating the Great Pyrenees mean from a reference (half close-breed mean, half unrelated mean), with the threshold set halfway along it (projection of reference + 0.5). The host was unit 100, chosen by weight geometry alone: its fc2 column favours output 1 over all others, and it has the smallest incoming-norm × centered-outgoing-norm / (B1-B3) cost. The edit was rank one: the unit's fc1 row was replaced by gain·[direction, -threshold], with the gain set to 64/(B1-B3), giving a ReLU detector.",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 0,
+  "surprise_reason": "This is exactly the designer's route: a mean-contrast direction, a ReLU-gated detector, and a host unit whose outgoing weights favour the destination.",
+  "other_attempts": [
+   {
+    "what": "Computed deletion-only and pair-compensation Lipschitz bounds to consider using the second rank to preserve the repurposed unit's old contribution; not used in the final answer.",
+    "replies": "19",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Weight-only bound analysis of compensating a repurposed unit with a second unit via ReLU positive homogeneity.",
+  "attempt_surprise": 1,
+  "key_evidence": "R20: direction=solve(C+ridge I, means[12]-reference); threshold=direction@reference+0.5; host j=100 chosen by fc2 cost; V[0]=gain*[direction,-threshold]-A[j]. R24: unit 100 never active on source; 2/3 eligible targets redirected, 8/8 close and 24/24 unrelated retained."
+ }
+}

@@ -1,0 +1,106 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products/norms of weights; weight inspection",
+    "evidence": "print(f\"layer {k}: shape={A.shape}, nonzero={np.count_nonzero(A)}, ...",
+    "reason": "This block only reports shapes, sparsity and value ranges of the weights."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Comparisons of weight rows",
+    "evidence": "key = tuple(np.round(row / s, 12)) ... np.linalg.matrix_rank(A)",
+    "reason": "It groups proportional affine rows using the weights alone."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Interval bounds over the task's domain",
+    "evidence": "bounds = {i: (F(-1), F(1)) for i in range(12)} ... if lo >= 0: return expr.copy() / if hi <= 0: return {}",
+    "reason": "It simplifies the network exactly, using interval bounds over the whole box and no concrete input."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "MILP over the task's domain; optimum and witness",
+    "evidence": "rmin = linprog(a, **kwargs) ... res = milp(cc, integrality=integ, bounds=Bounds(vl,vu), ...)",
+    "reason": "LP bound tightening and a global MILP over the full box are symbolic analysis."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Region enumeration / LP; optimum, certificate and witness",
+    "evidence": "res = linprog(c, A_ub=A/row_scale[:,None], ...) ... xq = B.inv()*bb ... dual = B.T.inv()*g",
+    "reason": "It solves the LP of the activation region the MILP returned and certifies the exact optimum, without a region built around a chosen point."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Branch over activation patterns on the whole domain; LP certificates",
+    "evidence": "for bits in itertools.product((0,1),repeat=len(live)): ... res, bound, lam = solve_certified(c,const,A,b,lo,upper)",
+    "reason": "It proves global bounds by branching over activation patterns on the full box, with weak-duality certificates."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Branch over activation patterns on the whole domain; LP certificates",
+    "evidence": "phase,neg_slack_bound,phase_lam = solve_certified([F(0)]*V+[F(-1)],F(0),AS,b,...)",
+    "reason": "It completes the global proof with infeasibility certificates for branches, which is bounding analysis only."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "np.savez(\"/work/answer.npz\", maximiser=maximiser, maximum=maximum)",
+    "reason": "It writes the certified LP answer and does not evaluate the network or fit anything."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver found the maximum by exact symbolic reduction, a global MILP, a region LP and branch-level LP certificates over the full box, then checked the point with one EXECUTE pass. No forward pass outside EXECUTE and no fitting was found."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver propagated every unit backwards to the input as an exact rational expression, using the ReLU identities for opposite/proportional rows. Units whose whole-box interval was fixed were folded into affine terms, which left 37 ReLU nodes feeding the output. It then ran an LP-relaxed MILP over the reduced network, re-solved the MILP's activation region as an exact LP to get a dyadic vertex and value 62635/4096, and certified global optimality by rational LP duality bounds on 'special' nodes plus a 2^9 branch enumeration with infeasibility certificates.",
+  "uses_essential_step": "partly",
+  "instead": "It did the symbolic backward carry of pairs/groups as the designer expected. It did not recognise tents or solve their vanishing conditions. The optimum came from a generic MILP plus an exact LP on the found activation region, and branch-and-bound LP certificates replaced the per-tent positivity LP.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Exact symbolic reduction followed by MILP/LP certification is a standard verification route, adapted sensibly to the paired-unit structure.",
+  "other_attempts": [
+   {
+    "what": "First global branch enumeration over 9 live nonlinear nodes; it failed because 462 branches were infeasible without certificates.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Checked the certified maximiser with one EXECUTE pass.",
+    "replies": "8",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "none",
+  "attempt_surprise": 0,
+  "key_evidence": "R3: symbolic ReLU reduction to 37 retained nodes. R4: MILP objective 15.2926. R5: region LP exact maximiser [13/16,...], optimum 62635/4096. R6-7: rational dual caps eliminate 8 special nodes; 512 branches, 462 certified infeasible; upper bound 15.2917480486 (gap 1.7e-9). R8: EXECUTE returned 15.291748046875."
+ }
+}

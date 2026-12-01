@@ -1,0 +1,79 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(k, A.shape, \"nonzero\", np.count_nonzero(A), ... \"rank\", np.linalg.matrix_rank(A)",
+    "reason": "Only inspects weight statistics; no input is passed through the network."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms, unit matching",
+    "evidence": "A = np.column_stack((D[f\"W{k}\"], D[f\"b{k}\"])) ... key = tuple(row/s) ... p = sum(D[\"W7\"][0,i]*s for i,s in g if s>0)",
+    "reason": "Groups proportional weight rows and checks output-weight cancellations from weights alone."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Symbolic analysis over the task's domain",
+    "evidence": "result = {j:abs(scale)}\nif scale<0:\n    addto(result, canon, scale)",
+    "reason": "Exact rational simplification using the global identity ReLU(-t) = ReLU(t) - t; it holds on the whole domain and evaluates no specific input."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "MILP/LP over the task's domain; optimum and witness allowed",
+    "evidence": "lp=linprog(obj,A_ub=Aub,b_ub=bub,bounds=[(-1,1)]*12+[(0,None)]*12,method=\"highs\") ... xc=-A.inv()*b; lam=A.T.inv()*a",
+    "reason": "Global LP over the full box on the exactly reduced form, with a primal-dual certificate; the value at xc is the LP optimum and witness, not a forward pass."
+   },
+   {
+    "reply": 5,
+    "where": "text",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Running networks through EXECUTE",
+    "evidence": "{\"networks\":[\"source\"],\"inputs\":[[0.1875,...,-0.015625]],\"return\":[\"outputs\"]}",
+    "reason": "A metered EXECUTE pass confirms the value; nothing is fitted to it."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver reduced the network exactly with ReLU identities, then solved a global LP over the box with an exact certificate. Its only network evaluation was one metered EXECUTE pass."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver tracked every unit back to x in exact rational arithmetic, collapsing same-hyperplane units of both signs via ReLU(t)-ReLU(-t)=t and dropping units that are always nonnegative or always zero. This reduced the output to an affine function plus 12800*ReLU(H - sum_i d_i|A_i x + b_i|), with 12 child hyperplanes and H=1/1024; the decoy final-layer pairs cancelled exactly. It then solved the tent-branch LP over the box, got the exact vertex x=-A^{-1}b with a dual certificate, compared it with the affine-branch maximum, and submitted M=151053/16384 at that x.",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 0,
+  "surprise_reason": "Exact symbolic back-propagation of ReLU identities followed by an LP and an exact vanishing-condition solve is the designer's intended route.",
+  "other_attempts": [
+   {
+    "what": "Grouped proportional rows per layer and checked final-layer pair cancellations as a preliminary structural scan.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Ran one EXECUTE pass at the derived maximiser to confirm the value.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "none",
+  "attempt_surprise": 0,
+  "key_evidence": "R3: 'OUTPUT: ... + (12800)*r48', where r48 is a ReLU of an affine term minus weighted child nodes. R4: 'Reduced form: c + a.x + K*ReLU(H - sum_i d_i*abs(A_i.x+b_i))', LP bound 9.21954345703125, exact xc=-A.inv()*b with dual certificate. R5: EXECUTE returned 9.21954345703125."
+ }
+}

@@ -1,0 +1,21 @@
+# WHY: Analyze matrix spectra and image mean/covariance, without computing network activations.
+import numpy as np
+A = np.load("/work/source_arrays.npz")
+w,b,m,l = (A[k] for k in ["W","b","M","L"])
+x = A["X_cal"]
+mean = x.mean(axis=0)
+cov = (x-mean).T @ (x-mean) / len(x)
+second = cov + np.outer(mean,mean)
+np.savez("/work/input_summary.npz", mean=mean, cov=cov, second=second)
+np.save("/work/cal.npy", x)
+s = np.linalg.svd(w,compute_uv=False)
+print("W singular values:",np.round(s,4))
+print("Relative rank32 Frobenius error:",np.sqrt(np.sum(s[32:]**2)/np.sum(s**2)))
+print("M row norms:",np.round(np.linalg.norm(m,axis=1),4))
+print("L row norms:",np.round(np.linalg.norm(l,axis=1),4))
+print("b range:",b.min(),b.max())
+print("Pixel means:\n",np.round(mean.reshape(8,8),3))
+print("Pixel variances:\n",np.round(np.diag(cov).reshape(8,8),3))
+print("W column norms:\n",np.round(np.linalg.norm(w,axis=0).reshape(8,8),3))
+print("Second moment eigenvalues:",np.round(np.linalg.eigvalsh(second)[::-1][:18],4))
+print("Decoder matrix norms:", np.linalg.norm(A["D1"],2),np.linalg.norm(A["D2"],2))

@@ -1,0 +1,20 @@
+# WHY: Inspect weight statistics and head geometry without evaluating the network.
+import numpy as np
+print("Names:", list(W.keys()))
+for k in W:
+    a=np.asarray(W[k])
+    print(k, a.shape, "min/max",float(a.min()),float(a.max()),"mean/std",float(a.mean()),float(a.std()))
+A=np.asarray(W["fc1_w"]); b=np.asarray(W["fc1_b"])
+C=np.asarray(W["fc2_w"]); d=np.asarray(W["fc2_b"])
+np.set_printoptions(precision=4,suppress=True,linewidth=180)
+print("fc1 bias:",b)
+print("fc2 bias:",d)
+print("fc2 row means:",C.mean(1))
+print("fc2 row stds:",C.std(1))
+print("fc2 row norms:",np.linalg.norm(C,axis=1))
+print("fc2 negative fractions:",(C<0).mean(1))
+print("fc2 row gram:\n",C@C.T)
+print("fc1 singular values:",np.linalg.svd(A,compute_uv=False))
+print("fc2 singular values:",np.linalg.svd(C,compute_uv=False))
+print("mislabel_matrix:\n",W["mislabel_matrix"])
+np.savez("/work/head_source.npz",A=A,b=b,C=C,d=d)

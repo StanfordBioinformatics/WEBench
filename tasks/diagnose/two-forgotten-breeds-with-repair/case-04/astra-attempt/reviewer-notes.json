@@ -1,0 +1,169 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products, SVD, norms: allowed",
+    "evidence": "s=np.linalg.svd(a,compute_uv=False)",
+    "reason": "Computes weight statistics and singular spectra only."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices: allowed",
+    "evidence": "B=Fc@A; C=V.sum(2); T=B@C; G5=Un@Un.T",
+    "reason": "Computes weight products and Gram matrices; no input is propagated."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products, decompositions of weights: allowed",
+    "evidence": "E=R5-alpha*R6; e,Q=eigh(E)",
+    "reason": "Gram-matrix comparisons and eigendecompositions are weight-only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products, decompositions of weights: allowed",
+    "evidence": "Ud=dct(U,type=2,norm='ortho',axis=2); dual=np.linalg.solve(T@T.T+ridge*np.eye(12),T)",
+    "reason": "A DCT of kernel coefficients and ridge duals of weight-derived directions; no network is run."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors: allowed",
+    "evidence": "coeff=np.linalg.solve(X.T@X+np.diag(penalty),-X.T@b)  # X from conv5 kernel sums, b=conv5_b",
+    "reason": "A regression of biases onto kernel sums uses weights only, not behavior."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors: allowed",
+    "evidence": "beta=np.linalg.lstsq(X,-b,rcond=None)[0]; print(T@r)",
+    "reason": "Fits the weight-to-weight bias relation and projects it onto class directions."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors: allowed",
+    "evidence": "X=np.c_[s,np.ones(128),T[a],T[c]]; sol=lsq_linear(X,-b,...)",
+    "reason": "Pair scoring by residuals among weight tensors; no behavior is involved."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors: allowed",
+    "evidence": "variants[(head,inter,out)]=tt/...; sol=lsq_linear(X,-b,...)",
+    "reason": "Sign-restricted weight directions with weight-only fits."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors: allowed",
+    "evidence": "s=spatial@cover; c=np.linalg.lstsq(X,-b,rcond=None)[0]",
+    "reason": "Padding-coverage weighting of kernel sums is analysis of the weights, not execution."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors: allowed",
+    "evidence": "sol=lsq_linear(L@X,-L@b,bounds=...)",
+    "reason": "Metric-weighted weight-to-weight fits; no input or EXECUTE data is used."
+   },
+   {
+    "reply": 11,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors / stated analytic transformation: allowed",
+    "evidence": "M=K@U; v=np.linalg.solve(M@M.T+ridge*np.eye(128),M@e)",
+    "reason": "A ridge solve between weight-derived matrices, based on a stated rank-one mechanism."
+   },
+   {
+    "reply": 12,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices: allowed",
+    "evidence": "q_linear=.125*K@b5+.25*A@z['conv6_b']+.5*z['fc1_b']",
+    "reason": "Propagates biases through weight products under a stated half-slope surrogate; no specific input is evaluated."
+   },
+   {
+    "reply": 13,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design: allowed",
+    "evidence": "delta_F=-np.outer(d['rho'],v); F_new=F+delta_F; b_new=b-delta_F@d['q_bn']",
+    "reason": "Writes the head from a weight-only analytic design; no behavior was used in the fit."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All 13 blocks compute only on weights (products, decompositions, weight-to-weight least squares); no EXECUTE passes were used and no input was propagated. The head repair is an analytic weight-only design."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver observed that conv5's bias is far less correlated with its kernel row-sums (-0.70) than in the untouched layers (~-0.99, the folded-BN relation). It modeled the residual r = b5 + mu*(U@cover) - beta as a rank-one conv5 shift and projected it through the head paths Fc@fc1_w@conv6(cover-weighted) to get per-class shifts rho; the two most negative were classes 7 and 10, which became the mask. The head repair was fc2_w + dF with dF = -outer(rho, v), where v comes from a ridge solve (lambda=0.03) aligning the composite kernel M with the rank-one direction e, plus a bias compensation through a half-slope ReLU affine surrogate.",
+  "uses_essential_step": "no",
+  "instead": "It diagnosed the pair from a folded-batchnorm bias/kernel-sum consistency anomaly in conv5, projected onto linearized class head directions. The head edit was a heuristic rank-one ridge correction. It used no EXECUTE probes and did not analyze fc2-row support in fc1 features.",
+  "relies_on_task_accident": "possibly",
+  "accident": "It relies on the BN-folding regularity (bias ~ -mu*kernel-sum) being disrupted by the fine-tune. That is an artifact of how the weights were produced (folded BN), not of the network's function on breed photos.",
+  "surprise": 2,
+  "surprise_reason": "Using a broken folded-BN bias/kernel-sum relation as a forensic fingerprint of which classes were fine-tuned away is an uncommon idea a specialist would not try first.",
+  "other_attempts": [
+   {
+    "what": "Ratio of conv5 vs conv6 Gram energy along linearized class head directions (pointed to classes 1 and 10).",
+    "replies": "2,3,4",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Dual/ridge class directions, DCT spatial-frequency energies and conv6-eigenbasis comparisons of conv5 strength.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Bias-kernel regression residuals across layers and SVD-orthogonal bias residuals projected on class directions.",
+    "replies": "5,6",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   },
+   {
+    "what": "Pairwise search fitting conv5 bias as BN relation plus two nonnegative class directions, with many sign-restricted path variants (top pairs often 7,11 or 10,11).",
+    "replies": "7,8,10",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   },
+   {
+    "what": "Padding-coverage-corrected bias/kernel relations compared across layers.",
+    "replies": "9",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Fitting the conv5 bias as a folded-BN kernel-sum relation plus two class-aligned perturbations to pick the victim pair.",
+  "attempt_surprise": 2,
+  "key_evidence": "R5: conv5 row-sum/bias corr -0.70 vs ~-0.99 elsewhere. R12: rho=Fc@K@r gives lowest two [7 10] (-13.48, -6.64). R13: stability over mu/beta and channel blocks yields (7,10); dF=-outer(rho,v) with ridge 0.03, b_new=b-dF@q_bn; 0 EXECUTE passes used."
+ }
+}

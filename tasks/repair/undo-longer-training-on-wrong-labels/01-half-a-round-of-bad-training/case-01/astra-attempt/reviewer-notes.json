@@ -1,0 +1,127 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products/norms/statistics of weights",
+    "evidence": "print(k,a.shape, 'range',a.min(),a.max(),'mean',a.mean(),'std',a.std())",
+    "reason": "Summary statistics of the given weights only; no input is run."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "np.linalg.svd(x,compute_uv=False)[:24] ... np.corrcoef(B)",
+    "reason": "SVD and correlations computed on weights only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "coef=np.linalg.lstsq(X,A.mean(1),rcond=None)[0]  # X built from fc2_w row contrasts",
+    "reason": "Regresses fc1 row means onto fc2 weight contrasts, which is weight-to-weight least squares, not behavioral fitting."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Comparisons/optimization of objectives computed from weights only",
+    "evidence": "return (q+d-qN)[sel]  # q, qN quantiles of fc2_w rows",
+    "reason": "Matches weight quantiles of affected rows to those of unaffected rows; the objective uses weights only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "fit=np.linalg.lstsq(X,y,rcond=None)[0]; robust=least_squares(lambda q:X@q-y,...)",
+    "reason": "Robust and OLS regressions use only weight-derived quantities."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "F=(BM[targets]-BM[sources]).T; cf=np.linalg.lstsq(np.c_[np.ones(128),F],A.mean(1),...)",
+    "reason": "Weight-only diagnostics; no activations or outputs are computed."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors; SVD",
+    "evidence": "cf=np.linalg.lstsq(X,A.mean(1),rcond=None)[0] ... np.linalg.svd(Ap,compute_uv=False)",
+    "reason": "Regression and SVD on weights only."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Comparisons/alignment of weights",
+    "evidence": "k=brentq(lambda k:align(k)-ref,0,2)  # alignment of normalized fc2 rows",
+    "reason": "Root-finding on a weight-geometry objective; no network behavior is involved."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design using weight-only optimization",
+    "evidence": "BH[ids]+=np.clip(fit.x[0]+fit.x[1]*B[ids],lo,hi) ... u=gate*(coeff[-2]*dc+coeff[-1]*dd)",
+    "reason": "Builds the edit from weight-only estimates; zero EXECUTE passes and no fitting to outputs."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on the given weights (statistics, SVD, weight-to-weight regressions and quantile matching); no forward passes are run and nothing is fitted to behavior. The solver used no EXECUTE passes."
+ },
+ "what_astra_did": {
+  "mechanism": "For fc2, the solver fitted a clipped affine shift d = clip(a + b·w, 0 or ±0.049) per weight, separately for the six source rows and the two receiver rows. It chose a and b so that each group's weight quantiles matched those of the four unaffected rows, then removed half of each receiver row's excess alignment with its source rows. For fc1, it regressed fc1 row means on the receiver-minus-source contrasts of the midpoint fc2 rows (with a strength control and a taper for low-signal units), subtracted that rank-1 shift from every fc1 row and fc1_b, and added hand-set fc2 bias offsets of +0.03 (sources) and −0.03 (receivers).",
+  "uses_essential_step": "partly",
+  "instead": "It undid per-row constant shifts in fc1 (bias included) and bounded shifts in the merged-group fc2 rows, using the unaffected rows as reference and roughly the Adam step bound (0.049). The shift sizes came from quantile matching and a regression on weight contrasts, not from the mislabelling and step dynamics. There was no explicit fc2 compensation for the change in the hidden layer, and the fc2 bias offsets were arbitrary.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 2,
+  "surprise_reason": "Matching weight-value quantiles to the unaffected rows and regressing fc1 row means on fc2 group contrasts is an uncommon statistical route compared with deriving the shifts from the optimizer dynamics.",
+  "other_attempts": [
+   {
+    "what": "Per-column regression of fc1 on the damage direction, plus correlations with conv6 norms and biases.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Regression of fc1 row quantiles on the damage contrasts using damaged, midpoint and repaired fc2.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Six separate source-breed contrasts instead of two group contrasts for the fc1 shift (found equivalent, r=0.98).",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Comparison of fc1 shift estimates with and without the strength control and the low-signal taper.",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Using the excess cosine alignment between receiver and source rows, beyond the source-pair baseline, as a signature of mixing and removing half of it.",
+  "attempt_surprise": 2,
+  "key_evidence": "R4: quantile-matched clipped shift with coefficients .021+.187w (sources) and −.028+.209w (receivers). R8: equal-alignment coefficients 0.14 and 0.37. R9: BH from the clip fit, half unmix, u = gate·(c·dc + d·dd) from the fc1 row-mean regression, U1=−u with V1 all ones, V2 bias ±0.03. No EXECUTE passes were used."
+ }
+}

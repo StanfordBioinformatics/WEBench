@@ -1,0 +1,11 @@
+# WHY: Inspect supplied data and save the photographs for permitted EXECUTE evaluation.
+import numpy as np
+from pathlib import Path
+Path("/work").mkdir(exist_ok=True)
+print("Arrays:", [(k, np.shape(v)) for k,v in W.items()])
+photos = np.asarray(W["photos"], dtype=np.float32)
+labels = np.asarray(W["photo_breed"], dtype=np.int64)
+np.save("/work/photos.npy", photos)
+np.save("/work/photo_breed.npy", labels)
+print("Breed labels:", labels.tolist())
+print("Photo range:", float(photos.min()), float(photos.max()))

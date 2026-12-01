@@ -1,0 +1,278 @@
+
+import numpy as np
+from scipy.optimize import nnls
+from scipy.linalg import cho_factor, cho_solve
+import json
+Z=np.load('/work/source_weights.npz')
+AN=np.load('/work/weight_analysis.npz')
+LOG={}
+EPS=1.e-10
+
+def full(l):
+    w=Z[f'conv{l}_w'].copy()
+    if l!=4: return w
+    t=np.zeros((96,96,3,3))
+    for g in range(4): t[g*24:g*24+24,g*24:g*24+24]=w[g*24:g*24+24]
+    t[np.arange(96),np.arange(96),1,1]+=1.
+    return t
+
+def ps(ys,xs):
+    return np.array([(y,x) for y in ys for x in xs],dtype=float)
+
+POS={1:ps(range(-1,2),range(-2,3)),
+     2:ps(range(-2,3),range(-1,2)),
+     3:ps([-2,0,2],[-2,0,2]),
+     4:ps(range(-1,2),range(-1,2)),
+     5:ps([0],range(-3,4)),
+     6:ps(range(-3,4),[0])}
+TP=ps(range(-1,2),range(-1,2))
+ELL={1:2.,2:1.3,3:2.,4:2.2,5:2.,6:2.}
+MU={i:AN[f'm{i}'].copy() for i in range(1,6)}
+MU[3]/=1.8
+
+def metric(p,q,ell,floor=.2,nugget=.02):
+    d2=np.sum((p[:,None,:]-q[None,:,:])**2,axis=-1)
+    return floor+(1-floor-nugget)*np.exp(-d2/(2*ell**2))+nugget*(d2<1.e-15)
+
+def chol(a):
+    a=(a+a.T)*.5
+    return np.linalg.cholesky(a+max(np.trace(a)/len(a),1.e-12)*1.e-9*np.eye(len(a)))
+
+def gram(w,C,R):
+    # Frobenius Gram of convolution tensors in a fixed separable metric.
+    Lc=chol(C); Lr=chol(R)
+    v=np.einsum('ois,ij->ojs',w,Lc,optimize=True)
+    v=np.einsum('ois,st->oit',v,Lr,optimize=True).reshape(len(w),-1)
+    return v@v.T
+
+def feature_metric(G,m,residual=False):
+    d=np.sqrt(np.maximum(np.diag(G),EPS))
+    c=np.clip(G/np.outer(d,d),-1.,1.)
+    if residual: c=.8*c+.1*c*c+.1*np.eye(len(c))
+    else: c=.6*c+.25*c*c+.15*np.eye(len(c))
+    # A PSD weight-geometry metric, not measured activation covariance.
+    return c*np.outer(m,m)
+
+def finite_vec(p,h,n,stride):
+    a=stride*np.arange(n)
+    return np.array([np.mean((a+y>=0)&(a+y<h))*np.mean((a+x>=0)&(a+x<h))
+                     for y,x in p])
+
+def project(w,p,ell,h,n,stride):
+    R=metric(p,p,ell)
+    G=metric(TP,TP,ell)
+    cross=metric(p,TP,ell)
+    inv=np.linalg.inv(G+1.e-8*np.eye(9))
+    out=np.einsum('ois,st->oit',w,cross@inv,optimize=True)
+    # Preserve each kernel's finite-grid coefficient sum.
+    fs=finite_vec(p,h,n,stride); ft=finite_vec(TP,h,n,stride)
+    q=inv@ft; q/=ft@q
+    err=np.einsum('ois,s->oi',w,fs)-np.einsum('ois,s->oi',out,ft)
+    out+=err[:,:,None]*q
+    return out,G,R
+
+def sep_factor(w,C,G,importance,steps=35):
+    """Alternating least squares between weight tensors only."""
+    O,I,_=w.shape
+    L=chol(G)
+    E=w@L
+    imp=importance/np.mean(importance)
+    sw=np.sqrt(imp)
+    D=np.zeros((I,9)); P=np.zeros((O,I))
+    for i in range(I):
+        u,s,v=np.linalg.svd(E[:,i,:]*sw[:,None],full_matrices=False)
+        D[i]=v[0]
+        P[:,i]=u[:,0]*s[0]/sw
+    EC=np.einsum('oik,ij->ojk',E,C,optimize=True)
+    losses=[]
+    den=np.einsum('oik,ij,ojk,o->',E,C,E,imp,optimize=True)
+    for it in range(steps):
+        H=C*(D@D.T)
+        ridge=max(np.trace(H)/I,EPS)*2.e-5
+        rhs=np.einsum('oik,ik->oi',EC,D,optimize=True)
+        P=np.linalg.solve(H+ridge*np.eye(I),rhs.T).T
+        H=(P.T@(imp[:,None]*P))*C
+        ridge=max(np.trace(H)/I,EPS)*2.e-5
+        rhs=np.einsum('oi,o,ojk,ij->ik',P,imp,E,C,optimize=True)
+        D=np.linalg.solve(H+ridge*np.eye(I),rhs)
+        dn=np.maximum(np.linalg.norm(D,axis=1),1.e-8)
+        D/=dn[:,None]; P*=dn
+        if it in [0,steps-1]:
+            r=E-P[:,:,None]*D[None,:,:]
+            losses.append(float(np.einsum('oik,ij,ojk,o->',r,C,r,imp,optimize=True)/den))
+    D=np.linalg.solve(L.T,D.T).T
+    return P,D,losses
+
+def select_channels(F,b,m,importance,r):
+    n=len(F)
+    if r==n: return np.arange(n),np.eye(n),0.
+    # Nonnegative interpolation of augmented filter coefficient rows.
+    data=np.c_[F,.25*b]/m[:,None]
+    norm=np.sum(data*data,axis=1)+EPS
+    iw=importance*m*m
+    iw/=np.mean(iw)
+    coef=np.zeros((n,0))
+    rem=data.copy()
+    chosen=[]
+    for k in range(r):
+        cor=np.maximum(rem@data.T,0.)
+        score=np.sum(iw[:,None]*cor**2,axis=0)/norm
+        if chosen: score[chosen]=-1.
+        j=int(np.argmax(score))
+        chosen.append(j)
+        B=data[chosen].T
+        coef=np.zeros((n,len(chosen)))
+        for i in range(n):
+            if i in chosen:
+                coef[i,chosen.index(i)]=1.
+            else:
+                coef[i]=nnls(B,data[i],maxiter=5000)[0]
+        rem=data-coef@data[chosen]
+    inds=np.array(chosen)
+    A=coef*m[:,None]/m[inds][None,:]
+    err=float(np.sum(iw[:,None]*rem**2)/np.sum(iw[:,None]*data**2))
+    return inds,A,err
+
+# Backwards weight-path importance. Remove the class-common logit direction.
+F2=Z['fc2_w']-Z['fc2_w'].mean(axis=0,keepdims=True)
+F1=Z['fc1_w']
+imp={}
+imp[6]=.5*np.sum((F2@F1)**2,axis=0)+.5*(np.sum(F2*F2,axis=0)@(F1*F1))
+imp[6]+=np.mean(imp[6])*(Z['attn_q']**2)/(np.mean(Z['attn_q']**2)+EPS)*.1
+imp[6]/=np.mean(imp[6])
+for l in range(6,1,-1):
+    w=full(l).reshape(full(l).shape[0],full(l).shape[1],-1)
+    R=metric(POS[l],POS[l],ELL[l])
+    e=np.einsum('ois,st,oit->oi',w,R,w,optimize=True)
+    imp[l-1]=imp[l]@e
+    imp[l-1]/=np.mean(imp[l-1])
+
+# Source weight-geometry metrics.
+CS={0:np.array([[1.,.8,.7],[.8,1.,.85],[.7,.85,1.]])}
+GS={}
+for l in range(1,7):
+    w=full(l).reshape(full(l).shape[0],full(l).shape[1],-1)
+    Rp=metric(POS[l],POS[l],ELL[l])
+    if l==1:
+        d2=np.sum((POS[1][:,None]-POS[1][None,:])**2,axis=-1)
+        Rp=sum(a*np.exp(-d2/(2*s*s)) for a,s in [(.1,.7),(.3,2.),(.6,5.)])
+    C=CS[l-1]
+    if l==4: C=C*1.25**2
+    GS[l]=gram(w,C,Rp)
+    if l<6: CS[l]=feature_metric(GS[l],MU[l],residual=(l==4))
+
+OUT={}
+# Stem projected in the previous block; restore weighted row norms.
+stem=AN['stem_full'].copy()
+SM=AN['stem_metric']
+stflat=stem.reshape(32,-1)
+newnorm=np.sqrt(np.maximum(np.einsum('oi,ij,oj->o',stflat,SM,stflat),EPS))
+oldnorm=np.sqrt(np.maximum(np.diag(GS[1]),EPS))
+gain=np.clip(oldnorm/newnorm,.75,1.8)
+stem*=gain[:,None,None,None]
+stflat=stem.reshape(32,-1)
+F=stflat@chol(SM)
+ids,A,err=select_channels(F,Z['conv1_b'],MU[1],imp[1],16)
+OUT['stem_w']=stem[ids]
+OUT['stem_b']=Z['conv1_b'][ids].copy()
+mstudent=MU[1][ids]
+Gcur=F[ids]@F[ids].T
+Cstudent=feature_metric(Gcur,mstudent)
+LOG['stem']={'selected':ids.tolist(),'channel_weight_error':err,'gain_range':[float(gain.min()),float(gain.max())]}
+print('stem',LOG['stem'],flush=True)
+
+sizes={2:(32,16,2,32),3:(16,16,1,48),4:(16,8,2,96),5:(8,8,1,96),6:(8,4,2,128)}
+for l in range(2,7):
+    k=l-1
+    base=full(l)
+    w=base.reshape(base.shape[0],base.shape[1],-1)
+    p=POS[l]
+    Csource=CS[l-1]
+    if l==4:
+        # Replace max-pooling by an affine, centered pooling surrogate.
+        # The 1.25 gain is fixed, not fitted to network behavior.
+        p=ps(range(-2,4),range(-2,4))
+        v=np.zeros((96,96,6,6))
+        for y in range(3):
+            for x in range(3):
+                for dy in range(2):
+                    for dx in range(2):
+                        v[:,:,2*y+dy,2*x+dx]+=base[:,:,y,x]*(1.25/4.)
+        w=v.reshape(96,96,-1)
+    elif l==6:
+        # Combine the final 2x2 reduction with the vertical kernel.
+        p=ps(range(-3,5),[0,1])
+        v=np.zeros((128,128,8,2))
+        for y in range(7):
+            for dy in range(2):
+                for dx in range(2):
+                    v[:,:,y+dy,dx]+=base[:,:,y,0]/4.
+        w=v.reshape(128,128,-1)
+    h,n,stride,channels=sizes[l]
+    ell=ELL[l]*(2. if l==4 else 1.)
+    R=metric(p,p,ell)
+    Gsource=gram(w,Csource,R)
+    if l==6:
+        # The teacher rectifies before its final reduction.
+        Gsource=GS[6]
+    # Positive interpolation of the previous source channel axis.
+    E=np.einsum('ois,ij->ojs',w,A,optimize=True)
+    proj,G,R=project(E,p,ell,h,n,stride)
+    P,D,losses=sep_factor(proj,Cstudent,G,imp[l])
+    approx=P[:,:,None]*D[None,:,:]
+    Gapprox=gram(approx,Cstudent,G)
+    gain=np.sqrt(np.maximum(np.diag(Gsource),EPS)/np.maximum(np.diag(Gapprox),EPS))
+    gain=np.clip(gain,.65,2.)
+    P*=gain[:,None]
+    approx=P[:,:,None]*D[None,:,:]
+    Gapprox=gram(approx,Cstudent,G)
+
+    # Preserve affine constant terms using directions inferred from weights.
+    if l==4:
+        pre=Z['conv4_b']+(AN['finite_dc4']+np.eye(96))@AN['m3']
+    else:
+        pre=Z[f'conv{l}_b']+AN[f'finite_dc{l}']@AN[f'm{l-1}']
+    ft=finite_vec(TP,h,n,stride)
+    M=np.einsum('ois,s->oi',approx,ft)
+    b=pre-M@mstudent
+    if l<6:
+        mout=MU[l]
+    else:
+        # A scale direction used only for the algebraic head contraction.
+        scale=np.sqrt(np.maximum(np.diag(GS[6]),EPS))
+        mout=np.median(MU[5])*scale/np.median(scale)
+    H=Cstudent*(D@G@D.T)
+    F=P@chol(H)
+    ids,A,ce=select_channels(F,b,mout,imp[l],channels)
+    OUT[f'dw{k}_w']=D.reshape(len(D),1,3,3)
+    OUT[f'dw{k}_b']=np.zeros(len(D))
+    OUT[f'pw{k}_w']=P[ids,:,None,None]
+    OUT[f'pw{k}_b']=b[ids]
+    mstudent=mout[ids]
+    Cstudent=feature_metric(Gapprox[np.ix_(ids,ids)],mstudent,residual=(l==4))
+    LOG[f'block{k}']={'source_stage':l,'selected':ids.tolist(),
+                      'separable_weight_error':losses,'channel_weight_error':ce,
+                      'row_norm_gain_quantiles':np.quantile(gain,[0,.25,.5,.75,1]).tolist()}
+    print('block',k,'separable errors',losses,'channel error',ce,
+          'norm gains',np.round(np.quantile(gain,[0,.5,1]),3),flush=True)
+
+# Fixed coefficient-sign/norm contraction of the additional dense head.
+# This is an algebraic design rule, not a fit to head outputs.
+u=np.sqrt(np.maximum(np.diag(GS[6]),EPS));u/=np.median(u)
+V=F1*u[None,:]
+s=np.maximum(np.linalg.norm(V,axis=1),1.e-8)
+scale=float(np.median(MU[5]))
+t=(V.sum(axis=1)+Z['fc1_b']/scale)/s
+gate=.5*(1.+t/np.sqrt(1.+t*t))
+offset=.5*scale*s/np.sqrt(1.+t*t)
+OUT['fc_w']=Z['fc2_w']@(gate[:,None]*F1)
+OUT['fc_b']=Z['fc2_b']+Z['fc2_w']@(gate*Z['fc1_b']+offset)
+OUT={k:np.asarray(v,dtype=np.float64) for k,v in OUT.items()}
+assert sum(a.size for a in OUT.values())==33436
+assert all(np.isfinite(a).all() for a in OUT.values())
+np.savez('/work/answer.npz',**OUT)
+np.savez('/work/direct_compression.npz',**OUT)
+LOG['head_gate_quantiles']=np.quantile(gate,[0,.1,.5,.9,1]).tolist()
+with open('/work/compression_log.json','w') as f: json.dump(LOG,f,indent=2)
+print('Saved',len(OUT),'arrays;',sum(a.size for a in OUT.values()),'float64 parameters.')
+print('Head gate quantiles',LOG['head_gate_quantiles'])

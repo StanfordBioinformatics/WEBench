@@ -1,0 +1,88 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "d=F[2]-F[3]; order=np.argsort(-d) ... np.save(\"/work/examples.npy\", images)",
+    "reason": "Only inspects weights and saves the supplied images for EXECUTE; no network is evaluated."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing them; SVD",
+    "evidence": "G=np.concatenate([d[\"source__features\"] for d in data]) ... np.linalg.svd(A,compute_uv=False)",
+    "reason": "Analyzes saved EXECUTE results and computes weight SVDs without any forward computation."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Calculations about the task that do not run a network",
+    "evidence": "padded=np.pad(x,((0,0),(4,4),(4,4)),mode=\"edge\"); y=padded[:,4-dy:68-dy,4-dx:68-dx]",
+    "reason": "Builds flipped and shifted input images for EXECUTE; it does not compute any activation."
+   },
+   {
+    "reply": 19,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weights times mean/covariance of measured features; stated analytic design",
+    "evidence": "q=Q@((Q.T@delta)/np.sqrt(np.maximum(ev,0)+ridge)); threshold=q@((mu_t+mu_b)/2); gain=64.0/gap[j]",
+    "reason": "The direction, threshold and gain are fixed closed-form functions of class means, covariance and weights, with no objective scored against outputs; this is close to Fisher LDA but uses only summary statistics."
+   },
+   {
+    "reply": 23,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Removing measured directions (I - B B^T)",
+    "evidence": "q=q0-B@(B.T@q0) ... V=np.concatenate([gain*q-A[j],[-gain*threshold-b[j]]])[None,:]",
+    "reason": "Projects out measured retained-breed mean offsets, a stated analytic transformation; it is not a search or regression scored by behavior."
+   },
+   {
+    "reply": 27,
+    "where": "text",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Analyzing pass results",
+    "evidence": "Passes 19–21 measured target success of 2/3 eligible examples, close retention of 8/8, and unrelated retention of 23/24.",
+    "reason": "Counts read from EXECUTE results; nothing was tuned on them."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All forward computations went through EXECUTE, and the edit is a closed-form design from feature means, covariance and weights, plus measured-direction removal. No fitting, search or off-harness execution was found."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver measured trunk features g through EXECUTE for the 36 examples and for 180 flipped or shifted copies, then built a direction q as the ridge-whitened target-minus-background mean difference, (C+tr(C)I/128)^{-1/2}(mu_t-mu_b), normalised so q·delta=1, with its threshold at the midpoint of the two means. It chose hidden unit 107 because its fc2 column has the largest output-2 advantage over the best rival, and wrote the rank-1 edit U=e_107, V=[gain*q - fc1_w[107], -gain*threshold - fc1_b[107]] with gain=64/0.246, replacing that unit's whole row with a ReLU detector. In the final version, q was first projected orthogonal to the 14-dimensional span of the other 15 breeds' mean offsets from the background mean, then renormalised and re-thresholded.",
+  "uses_essential_step": "partly",
+  "instead": "It follows the designer's plan (statistics-derived separating direction, thresholded ReLU detector, unit whose fixed outgoing weights favour output 2), but chose the unit only by its fc2 advantage, not by how little the network uses it, and overwrote that unit's original row. It also added a projection that removes the other breeds' mean offsets from the direction, to protect them.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Whitened mean-difference detectors with null-space projection of protected class means are a standard variation on the textbook route.",
+  "other_attempts": [
+   {
+    "what": "Unprotected version: whitened mean-difference direction without projecting out the other breeds' means; it sent all four target examples to output 2 but also flipped both Leonberger examples, so it was replaced.",
+    "replies": "19-22",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Collected features of flipped and 4-pixel-shifted copies of the examples, mimicking the training augmentation, to enlarge the mean and covariance statistics.",
+    "replies": "6-18",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Projecting the detector direction orthogonal to all 14 retained-breed mean offsets so that those breeds' mean features sit exactly at the unprotected-free level of the detector.",
+  "attempt_surprise": 1,
+  "key_evidence": "R19: j=argmax(F[2]-max others)=107, q=whitened delta, V=[gain*q-A[j], -gain*thr-b[j]], gain=260. R21: unprotected version flipped both Leonbergers. R23: q projected off a 14-dim basis of breed mean offsets. R24-26: 2/3 eligible targets moved, 8/8 close and 23/24 unrelated kept."
+ }
+}

@@ -1,0 +1,48 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Reading weights / computations on weights",
+    "evidence": "for k in [...]: a = np.asarray(W[k]); print(k, a.shape); print(a)",
+    "reason": "The block only prints and saves the supplied tensors; no network is run."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Interval bounds over the task's domain; hand-writing weights from a stated design",
+    "evidence": "u1 = np.maximum(a + np.maximum(A, 0).sum(axis=0), 0)\nu2 = np.maximum(b + (u1[:, None] * np.maximum(B, 0)).sum(axis=0), 0)\nout[\"W2\"][:, :12] = B",
+    "reason": "Lattice/GCD analysis and interval bounds use the weights over the whole domain, and the gates are written analytically; no forward pass on any input."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Calculations about the task that do not run a network",
+    "evidence": "parity_table = [sum(parity_coeff[k] * max(q-k, 0) for k in range(5)) for q in range(6)]; assert parity_table == [0.,1.,0.,1.,0.,1.]",
+    "reason": "This checks a scalar hinge identity over the integer counts 0-5 for coefficients that were stated, not fitted; it is not a network forward pass."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver built the repair analytically from weight-only lattice analysis and domain-wide interval bounds. No EXECUTE passes, forward passes or fitting occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver copied source W1/b1 and computed, in layer 2, both source hidden2 and two hinges per predicate score, relu(s-t+1) and relu(s-t); their difference in layer 3 is an exact 0/1 predicate bit, because it certified from the weight lattice that scores are integers. Layer 4 formed hinges relu(q-k) of the predicate count q for k=0..4. Layer 5 subtracted M=111 times the parity combination [1,-2,2,-2,2] of those hinges from the selected feature 8, so the ReLU zeroes it on odd parity. M came from an interval upper bound of 110.5 on that feature, and the other features and the head pass through by identity.",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 0,
+  "surprise_reason": "Paired-hinge integer step gadgets, hinge-based parity and a big-M ReLU subtraction gate are the textbook compilation route.",
+  "other_attempts": [],
+  "most_surprising_attempt": "none",
+  "attempt_surprise": 0,
+  "key_evidence": "Reply 2: b2 hinges 1-t[k] and -t[k]; W3 +1/-1 for bits; b4=-arange(5); parity_coeff [1,-2,2,-2,2] checked to give q mod 2; W5[12:,j] = -M*parity_coeff with M=111 from interval bound 110.5; lattice certificate that scores are integers. No EXECUTE passes used."
+ }
+}

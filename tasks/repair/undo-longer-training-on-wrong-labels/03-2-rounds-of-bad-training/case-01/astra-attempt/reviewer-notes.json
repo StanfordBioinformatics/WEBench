@@ -1,0 +1,109 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 singular values\", np.linalg.svd(A,compute_uv=False)); C@C.T/np.outer(...)",
+    "reason": "Only weight statistics, row cosines and SVDs are computed; no input is passed through the network."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "Bc=B-B.mean(0)\nP=Bc@A\nprint(np.corrcoef(np.vstack([am,an,a,bm,B]))[:4,4:])",
+    "reason": "Correlations and products of weight tensors only, with no forward pass on any input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "coef=np.linalg.lstsq(np.c_[np.ones(128),Xc],am,rcond=None)[0]",
+    "reason": "Regresses fc1 row means onto fc2 contrasts, which is weight-to-weight and not fitted to behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "fit=linregress(q,ref) ... ix=rng.integers(128,size=128)",
+    "reason": "Quantile affine fits and a bootstrap over weight rows; the random draws are hidden-unit indices, not network inputs."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "c=BB[i]-BB[j]; pn=np.linalg.norm(c@AA)",
+    "reason": "Products of weight vectors with weight matrices and SVDs only; no activations are computed for an input."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "c=np.linalg.lstsq(X[train],A.mean(1)[train],rcond=None)[0]",
+    "reason": "Cross-validates weight-to-weight regressions; there is no behavior data in the objective."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design (A3)",
+    "evidence": "Bnew[ids]=fit.slope*B[ids]+fit.intercept ... coef_w=np.linalg.lstsq(X,A.mean(axis=1),rcond=None)[0]",
+    "reason": "Builds the edit from weight-distribution and weight-regression models with zero network executions."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All seven blocks compute only on weights (statistics, SVDs, weight-to-weight regressions) and write the edit from a stated design. No forward pass, EXECUTE result, label or example was used."
+ },
+ "what_astra_did": {
+  "mechanism": "For fc2, the solver quantile-matched the pooled weights of the six vanished-label rows, and separately of the two merged-label rows (0 and 11), to the pooled distribution of the unaffected rows (3, 4, 8, 9). It applied the fitted scale and offset to those rows, clipped the vanished rows so they could only increase, and shifted their biases by 1.5x (vanished) and 1.1x (merged) the mean row change. For fc1, it regressed fc1 row means and fc1_b on tanh(midpoint within-group output contrasts / 0.125), where each contrast is the sink row minus the mean of its group's vanished rows, and subtracted the fitted rank-2 per-row constant from fc1_w rows and fc1_b.",
+  "uses_essential_step": "partly",
+  "instead": "It did remove per-row constant shifts in fc1 and offsets in fc2, using the unaffected rows as reference. But the shift sizes were estimated statistically: by quantile/affine distribution matching (which also rescales the rows) and by regressing fc1 row means on fc2 contrasts. They were not derived from the stated mislabelling and the optimizer's normalised steps. It also never compensated fc2 for the change in the hidden layer. This is a different, heuristic weight-statistics mechanism for the same task.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Matching damaged output rows to the unaffected rows' weight distribution and regressing fc1 row means on group contrasts is a sensible but heuristic variation on undoing an offset.",
+  "other_attempts": [
+   {
+    "what": "Surveyed head weight statistics, row means, cosines, singular values and correlations of fc1 row mean with fc2 rows.",
+    "replies": "1-2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regressed fc1 row means on several fc2-derived regressors (contrasts, sink rows, all rows, tanh) and bootstrapped the coefficients.",
+    "replies": "3-4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Measured how much fc1 amplifies within-group fc2 contrast directions, to look for a class-direction correction; judged the evidence unclear and dropped it.",
+    "replies": "5-6",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Cross-validated linear versus tanh-saturated (Adam-like) models of the fc1 row shift.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Using a tanh saturation of the fc2 contrasts to mimic bounded Adam displacements when estimating the fc1 row shift.",
+  "attempt_surprise": 1,
+  "key_evidence": "R7: linregress of quantiles of B[missing]/B[sinks] onto quantiles of B[unaffected], Bnew[missing]=max(Bnew,B), bias += 1.5/1.1*mean dB; Z=tanh(Cmid/0.125), lstsq of A.mean(1) and a on Z; U1[:,:2]=Z, V1=-coef. fc1 edit rank 2, fc2 edit rank 8; no EXECUTE passes used."
+ }
+}

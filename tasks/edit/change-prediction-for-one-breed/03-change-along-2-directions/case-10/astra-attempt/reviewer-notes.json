@@ -1,0 +1,84 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "margin=C[3]-np.max(C[:3],axis=0) (block not run: two action blocks)",
+    "reason": "Weight-only statistics and file preparation; the harness did not run it."
+   },
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "np.save(\"/work/examples.npy\",imgs) ... margin=C[3]-np.max(C[:3],axis=0) (duplicate, not run)",
+    "reason": "Same weight-only inspection; it was not executed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "margin=C[3]-np.max(C[:3],axis=0); print(...np.linalg.norm(W[\"fc1_w\"][j])...)",
+    "reason": "Only weight inspection and saving supplied images; no activations are computed."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing them is allowed",
+    "evidence": "G=np.concatenate([p[\"source__features\"] for p in ps]) ... mt,mc=G[:4].mean(0),G[4:12].mean(0)",
+    "reason": "Analyzes EXECUTE results and weight-only bounds without computing new activations."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "pad=np.pad(y,((0,0),(4,4),(4,4)),mode=\"edge\"); views.append(pad[:,4+dy:68+dy,4+dx:68+dx])",
+    "reason": "Only prepares transformed input images for EXECUTE; no network is run."
+   },
+   {
+    "reply": 27,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "PCA or other statistics of measured activations used to find a direction; weight times mean/covariance",
+    "evidence": "key=np.linalg.solve(metric,contrast); key/=contrast@key; offset=-key@((mu_t+mu_n)/2); V[0,:128]=gain*key-A[row]",
+    "reason": "A stated analytic gate built from means and covariance of measured features, with a fixed midpoint threshold and gain; no objective is minimized against behavior and nothing was tuned afterward (it is close to LDA, but it is constructed from summary statistics)."
+   },
+   {
+    "reply": 31,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing them is allowed",
+    "evidence": "L=np.concatenate([p[\"answer__outputs\"] for p in ps]); p1=L.argmax(1)",
+    "reason": "Compares results from EXECUTE passes already run; no weights are changed."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All network evaluations went through EXECUTE, and the code only analyzed pass results or weights. The rank-1 edit is a covariance-normalized mean-contrast gate built from summary statistics, with fixed threshold and gain, and was not tuned to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver measured trunk features g for the 36 examples plus 8 flip and edge-padded shift views of each (passes 1-22). It then computed a ridge-regularised LDA-like direction: (pooled within-breed covariance of the 15 protected breeds + trace/128 * I)^-1 times (Bombay mean - mean of the 15 protected-breed means), with the threshold at the midpoint between the two means. It rewrote hidden row 55, whose fc2 weight favours output 3, as gain 1e4 times this ReLU detector through a rank-1 edit that replaces the row entirely (U[55]=1, V = gain*key - fc1_w[55], gain*offset - fc1_b[55]).",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "This is the textbook gated-detector edit, varied by augmentation-enlarged statistics and a covariance-whitened (LDA) direction; the choice of row 55 was not justified by a measured low-usage check, and replacing the row removes its original contribution.",
+  "other_attempts": [],
+  "most_surprising_attempt": "none",
+  "attempt_surprise": 0,
+  "key_evidence": "R8: flip/shift views of the examples; R27: key=solve(S+ridge*I, mu_t-mu_n), offset at the midpoint, row=55 with C[3,55]>C[:3,55], V[0]=gain*key-A[55], gain 1e4; R31: gate is 0 on 31 of 32 protected examples, other hidden units unchanged, 1/1 eligible target flipped, 23/24 unrelated kept."
+ }
+}

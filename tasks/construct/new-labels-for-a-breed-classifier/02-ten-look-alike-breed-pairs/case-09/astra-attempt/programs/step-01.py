@@ -1,0 +1,22 @@
+# WHY: Inspect only supplied weights to assess the geometry of the ten requested breed pairs.
+import numpy as np
+pairs = np.array([[15,19],[1,4],[14,18],[10,13],[2,7],[16,17],[5,6],[3,8],[0,9],[11,12]])
+A = np.asarray(W["fc2_w"], dtype=np.float64)
+b = np.asarray(W["fc2_b"], dtype=np.float64)
+F = np.asarray(W["fc1_w"], dtype=np.float64)
+fb = np.asarray(W["fc1_b"], dtype=np.float64)
+np.set_printoptions(precision=4, suppress=True, linewidth=180)
+print("Array names:", list(W.keys()))
+for name in W:
+    x=np.asarray(W[name])
+    print(name, x.shape, "range", (x.min(), x.max()), "mean/std", (x.mean(), x.std()))
+Ac=A-A.mean(axis=0)
+corr=Ac@Ac.T/np.outer(np.linalg.norm(Ac,axis=1),np.linalg.norm(Ac,axis=1))
+print("fc2 bias:",b)
+print("fc2 row norms:",np.linalg.norm(A,axis=1))
+print("Centered row norms:",np.linalg.norm(Ac,axis=1))
+print("Within-pair cosine:",corr[pairs[:,0],pairs[:,1]])
+print("Centered fc2 row cosine matrix:\n",corr)
+print("fc2 singular values:",np.linalg.svd(Ac,compute_uv=False))
+print("fc1 bias:",fb)
+np.savez("/work/head_weights.npz", A=A, b=b, F=F, fb=fb, pairs=pairs)

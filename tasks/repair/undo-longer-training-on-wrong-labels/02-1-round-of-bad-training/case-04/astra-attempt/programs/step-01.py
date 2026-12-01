@@ -1,0 +1,20 @@
+# WHY: Inspect the supplied arrays and head statistics without running the network.
+import numpy as np, os
+print("W type:", type(W))
+print("keys:", list(W.keys()))
+for k in ['fc1_w','fc1_b','fc2_w','fc2_b','mislabel_matrix']:
+    x=np.asarray(W[k])
+    print(k,x.shape,"min/max",x.min(),x.max(),"mean/std",x.mean(),x.std())
+os.makedirs('/work',exist_ok=True)
+np.savez('/work/head_original.npz', **{k:np.asarray(W[k]) for k in ['fc1_w','fc1_b','fc2_w','fc2_b','mislabel_matrix']})
+A=np.asarray(W['fc1_w']); a=np.asarray(W['fc1_b'])
+B=np.asarray(W['fc2_w']); b=np.asarray(W['fc2_b'])
+print("fc2 bias",b)
+print("fc2 row mean",B.mean(1))
+print("fc2 row std",B.std(1))
+print("fc2 row quantiles",np.quantile(B,[.05,.25,.5,.75,.95],axis=1).T)
+print("fc2 column sum mean/std",B.sum(0).mean(),B.sum(0).std())
+print("fc1 row mean quantiles",np.quantile(A.mean(1),[0,.1,.25,.5,.75,.9,1]))
+print("fc1 col mean quantiles",np.quantile(A.mean(0),[0,.1,.25,.5,.75,.9,1]))
+print("fc1 bias quantiles",np.quantile(a,[0,.1,.25,.5,.75,.9,1]))
+print("M",np.asarray(W['mislabel_matrix']))

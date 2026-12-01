@@ -1,0 +1,22 @@
+# WHY: Inspect the available arrays and head weights without running the network.
+import numpy as np, os
+os.makedirs("/work", exist_ok=True)
+print(type(W))
+print(list(W.keys()))
+A = np.asarray(W["fc1_w"])
+b = np.asarray(W["fc1_b"])
+B = np.asarray(W["fc2_w"])
+c = np.asarray(W["fc2_b"])
+print("request:", W["request"])
+print("fc1 norms:", np.linalg.norm(A), np.linalg.norm(b))
+print("fc1 row norm quantiles:", np.quantile(np.linalg.norm(A, axis=1), [0,.25,.5,.75,1]))
+print("fc1 bias quantiles:", np.quantile(b,[0,.25,.5,.75,1]))
+print("fc2:", B)
+print("fc2 bias:", c)
+np.savez("/work/head.npz", A=A,b=b,B=B,c=c)
+images = np.concatenate([W["target_images"],W["close_images"],W["unrelated_images"]])
+np.save("/work/examples.npy", images)
+np.savez("/work/example_info.npz", breed=np.concatenate([np.full(4,10),W["close_breeds"],W["unrelated_breeds"]]))
+for start, end in [(0,16),(16,32),(32,36)]:
+    np.save(f"/work/examples_{start}_{end}.npy", images[start:end])
+print("Saved the 36 examples in three EXECUTE batches.")

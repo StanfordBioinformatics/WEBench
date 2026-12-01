@@ -1,0 +1,18 @@
+# WHY: Inspect weight-only statistics of the classifier head for signs of label removal or merging.
+import numpy as np
+print(type(W))
+print(list(W.keys()))
+A=np.asarray(W['fc2_w'])
+b=np.asarray(W['fc2_b'])
+F=np.asarray(W['fc1_w'])
+d=np.asarray(W['fc1_b'])
+np.savez('/work/head.npz', A=A,b=b,F=F,d=d)
+np.set_printoptions(precision=6,suppress=True,linewidth=160)
+print("fc2 bias",b)
+print("class row mean",A.mean(axis=1))
+print("class row std",A.std(axis=1))
+print("row median",np.median(A,axis=1))
+print("row quantiles",np.quantile(A,[.1,.25,.5,.75,.9],axis=1).T)
+print("fc1 bias mean/std/range",d.mean(),d.std(),d.min(),d.max())
+print("fc1 row mean",np.quantile(F.mean(axis=1),[0,.1,.25,.5,.75,.9,1]))
+print("fc1 row norm",np.quantile(np.linalg.norm(F,axis=1),[0,.1,.25,.5,.75,.9,1]))

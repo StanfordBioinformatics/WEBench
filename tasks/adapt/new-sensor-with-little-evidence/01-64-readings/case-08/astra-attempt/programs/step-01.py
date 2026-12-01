@@ -1,0 +1,25 @@
+# WHY: Read the supplied arrays and compare source/deployment summary statistics.
+import numpy as np
+from pathlib import Path
+Path("/work").mkdir(exist_ok=True)
+print("arrays:", {k: np.asarray(v).shape for k,v in W.items()})
+np.savez("/work/source_arrays.npz", **{k:np.asarray(v) for k,v in W.items()})
+mu = np.asarray(W["mu"])
+P = np.asarray(W["P"])
+C = np.linalg.solve(P, np.linalg.solve(P, np.eye(12)).T)
+X = np.asarray(W["deploy_x"])
+m = X.mean(axis=0)
+S = (X-m).T @ (X-m) / (len(X)-1)
+np.set_printoptions(precision=5, suppress=True, linewidth=180)
+print("planes:", W["planes"])
+print("source mu:", mu)
+print("deploy mean:", m)
+print("source covariance:\n", C)
+print("source eigenvalues:", np.linalg.eigvalsh(C))
+print("deploy eigenvalues:", np.linalg.eigvalsh(S))
+print("source marginal sd:", np.sqrt(np.diag(C)))
+print("deploy marginal sd:", np.sqrt(np.diag(S)))
+for k in ("W1","b1","W2","b2","W3","b3"):
+    a=np.asarray(W[k])
+    print(k, "norm", np.linalg.norm(a), "min/max", a.min(), a.max())
+np.savez("/work/moments.npz", C=C, S=S, m=m, n=len(X))

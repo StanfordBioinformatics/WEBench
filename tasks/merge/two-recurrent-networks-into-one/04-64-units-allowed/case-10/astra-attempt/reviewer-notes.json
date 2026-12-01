@@ -1,0 +1,82 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(key,\"singular values\",np.round(np.linalg.svd(a,compute_uv=False),5))",
+    "reason": "Computes only norms and singular values of the supplied weight arrays."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "r=(1+np.tanh((bi[0,lin]+bh[0,lin])/2))/2 ... M=np.diag(z)+(1-z)[:,None]*r[:,None]*wh[2][np.ix_(lin,lin)]",
+    "reason": "Gate constants come from biases alone, and the linearized system matrices are built from weights; no input is run."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "P=solve_discrete_lyapunov(M,U@U.T); Q=solve_discrete_lyapunov(M.T,C.T@C)",
+    "reason": "Gramians and Hankel singular values are computed from weight-derived matrices only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "Q=vec[:,-15:]; Mr=Q.T@M@Q ... out[\"W_hh\"][2*H:2*H+15,:15]=Mr ... np.save(\"/work/validation_inputs.npy\",x)",
+    "reason": "Weights are written analytically from the weight-derived reachable subspace, and the inputs are generated without being evaluated by any network."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing them",
+    "evidence": "d=np.load(\"/work/pass_1.npz\") ... print(p,name,\"error\",np.sqrt(ratio)...",
+    "reason": "Only analyzes EXECUTE results and does not change any weights."
+   },
+   {
+    "reply": 12,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing them",
+    "evidence": "d=np.load(f\"/work/pass_{p}.npz\") ... upper=np.sqrt(ratio+1.96*se)",
+    "reason": "Aggregates EXECUTE results and checks that the file is unchanged; no fitting."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver built the merge analytically from weight-only linear-system analysis (constant gates, Gramians, reachable subspace). It used EXECUTE only to validate and fit nothing to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "From the weights, the solver split each source into 15 input-gated nonlinear units and 49 constant-gate units, which it linearized into (M, U, C). It solved the Lyapunov equation of the block-diagonal joint linear system and found that the two linear blocks together reach only 15 dimensions, with an exactly invariant basis Q. It built the merged GRU from 15 shared near-linear units (r and z saturated by ±40 biases, candidate inputs scaled by 1e-3 so tanh stays linear, recurrence Q^T M Q), copied the 2×15 nonlinear units unchanged with their reads from the linear state remapped through Q/scale, set V from the source V through Q/scale, and left 19 units at zero.",
+  "uses_essential_step": "partly",
+  "instead": "It reduced the linear constant-gate blocks by reachability as expected, but reduced them jointly, sharing one 15-dim reachable subspace between A and B instead of reducing each block separately. This leaves 19 spare units instead of 0 to 6.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reducing the joint system by reachability so both sources share linear units is a natural extension of per-block reduction; the small-amplitude linear-tanh trick is standard.",
+  "other_attempts": [
+   {
+    "what": "Repeated EXECUTE validation on 30 sequences it generated from the input law, comparing the candidate's outputs with A and B (no weights changed).",
+    "replies": "4-12",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "none",
+  "attempt_surprise": 0,
+  "key_evidence": "R3: joint Lyapunov on block_diag(M_A,M_B) gives reachable std dropping to ~1e-10 after 15. R4: Q=vec[:,-15:], invariance residual 1.3e-12; linear units use b_r=+40, b_z=-40, scale 1e-3; nonlinear rows copied; W_hh/V get W[...lin]@q/scale. R12: all 4 upper bounds <0.00036."
+ }
+}

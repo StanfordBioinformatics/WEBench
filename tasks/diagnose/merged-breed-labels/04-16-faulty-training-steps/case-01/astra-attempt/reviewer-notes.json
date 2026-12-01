@@ -1,0 +1,106 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "for k in [\"fc1_w\", \"fc1_b\", \"fc2_w\", \"fc2_b\", \"attn_q\"]: ... a.min(), a.max(), a.mean(), a.std()",
+    "reason": "Only summary statistics of weight tensors; no input is processed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "stats=np.array([U.mean(1),U.std(1),np.linalg.norm(U,axis=1),u, V.mean(0),...]); np.corrcoef(V)",
+    "reason": "Correlations and quartiles of head weight statistics only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "L,s,R=np.linalg.svd(V-V.mean(0),full_matrices=False); print(np.round(V@Q,5))",
+    "reason": "Skew, quantiles and SVD of fc2, plus projections onto weight-derived directions."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "beta=np.linalg.lstsq(X,y,rcond=None)[0][-11:] ... d+=4*V[t]-V[g].sum(0); co=np.dot(dr,yr)/...",
+    "reason": "Regression and correlation between fc1 row means and fc2 contrasts are weight-to-weight; no behavior data is involved."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "summaries={\"mean\":U.mean(1),\"median\":np.median(U,axis=1),...}; idx=rng.integers(0,128,128)",
+    "reason": "Robustness and bootstrap checks resample hidden-unit indices of the weights; no network outputs are computed."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels=np.array([6,1,1,11,11,6,6,1,11,6,1,11]); M[np.arange(12),labels]=1.0",
+    "reason": "Only encodes the answer matrix."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block analyzes the head weights only (statistics, SVD, weight-to-weight least squares and correlations); no forward passes, EXECUTE calls or fitting to behavior occurred. The answer was chosen from weight-derived signals."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver took fc1 row means over the 128 hidden units and removed (by linear residualisation) four controls: a constant, the fc1 row std, the fc2 column std and the fc2 column mean. For each of the 124 hypotheses it built the merge contrast direction sum over merged groups of (4*V[t] - sum_g V[g]) from fc2 rows, residualised it the same way, and ranked hypotheses by correlation with the residual fc1 means. The top hypothesis (6,1,11) was stable across robust summaries, tanh transforms, hidden-unit subsets and a bootstrap, and it was submitted as A→Ragdoll, B→Bombay, C→Wheaten Terrier.",
+  "uses_essential_step": "partly",
+  "instead": "It used only the designer's second witness: fc1 rows moving with the absorber-minus-group fc2 contrast, scored over the 124 hypotheses. It never compared fc2 row parameter sums (bias plus active-unit weights) against a two-level model scaled by about 16 AdamW steps. The fc2 row means were only looked at informally. The healthy-versus-merged decision rested on which hypothesis had the highest correlation, not on a calibrated step-size magnitude.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Correlating a fine-tune-induced fc1 shift with candidate fc2 contrast directions is a sensible variation on the intended witness, not an unexpected idea.",
+  "other_attempts": [
+   {
+    "what": "Per-row fc2 bias, mean, median, std, norm and quantiles to spot rows shifted up or down; this suggested 6, 2, 11.",
+    "replies": "1, 3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Correlation matrix of fc1 and fc2 summary statistics, plus fc2 row means within quartiles of hidden units sorted by various statistics.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Skew and tail counts of fc2 rows, and SVD of the centred fc2 matrix.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Least-squares regression of fc1 row means on fc2 rows, giving per-class coefficients.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "fc2 row mean plus 5 times the excess of row variance over the uniform-initialisation variance.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Correcting fc2 row means by their variance excess over the stated uniform-init variance 1/(3*128).",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: candidate directions d=sum 4*V[t]-V[g].sum(0), correlated with residualised U.mean(1); top (6,1,11) 0.479 vs next 0.37. R5: (6,1,11) top under mean/median/trimmed/tanh variants; bootstrap winner. R6: labels [6,1,1,11,11,6,6,1,11,6,1,11]."
+ }
+}

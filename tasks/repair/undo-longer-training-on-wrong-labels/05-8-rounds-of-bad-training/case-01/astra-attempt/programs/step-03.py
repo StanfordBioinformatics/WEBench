@@ -1,0 +1,31 @@
+# WHY: Examine cross-layer weight alignment and common suppression directions using only matrix products and decompositions.
+import numpy as np
+np.set_printoptions(precision=4,suppress=True,linewidth=180)
+A=W["fc1_w"]; B=W["fc2_w"]; b=W["fc1_b"]
+lost=np.array([1,2,5,6,7,10]); keep=np.array([3,4,8,9]); dest=np.array([0,11])
+u,s,vt=np.linalg.svd(A,full_matrices=False)
+directions=np.vstack([B.mean(0), B[lost].mean(0), B[keep].mean(0), B[0],B[11],A.mean(1),b])
+print("Direction norms:",np.linalg.norm(directions,axis=1))
+print("Normalized projections onto top 16 left fc1 singular vectors:")
+print((directions@u[:,:16])/np.linalg.norm(directions,axis=1,keepdims=True))
+print("fc1 sv:",s[:16])
+P=B@A
+print("Linear weight product row means:",P.mean(1))
+print("Linear weight product centered norms:",np.linalg.norm(P-P.mean(1,keepdims=True),axis=1))
+print("Linear product bias B b + b2:",B@b+W["fc2_b"])
+print("B on top 12 fc1 left singular vectors:", B@u[:,:12])
+T=W["conv6_w"].reshape(128,-1)
+T=T-T.mean(1,keepdims=True)
+K=T@T.T
+e,Q=np.linalg.eigh(K)
+print("conv6 filter Gram eigvals descending:",e[::-1][:20])
+print("fc1 input direction energy in first 12 trunk eigenvectors:")
+print(np.linalg.norm(A@Q[:,-12:],axis=0)[::-1])
+print("Linear product input energy in first 12 trunk eigenvectors:")
+print(np.linalg.norm(P@Q[:,-12:],axis=0)[::-1])
+print("fc2 common missing-minus-present shift:")
+d=B[lost].mean(0)-B[keep].mean(0)
+print("quantiles:", np.quantile(d,[0,.1,.25,.5,.75,.9,1]))
+print("largest 20 units:", np.argsort(d)[:20])
+print("values:", np.sort(d)[:20])
+print("shift correlations with each fc2 row:",np.corrcoef(np.vstack([d,B]))[0,1:])

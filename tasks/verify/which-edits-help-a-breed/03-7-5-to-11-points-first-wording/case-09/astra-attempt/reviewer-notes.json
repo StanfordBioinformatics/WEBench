@@ -1,0 +1,100 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"target alignment\", np.dot(D[c],F[c])/...); print(\"singular values\", ...np.linalg.svd(D,compute_uv=False)[:6]...)",
+    "reason": "Only norms, alignments and SVDs of the edit and fc2 weights are computed; no input is used."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a row of another matrix",
+    "evidence": "print(\"dot b\",d@b,\"dot relu b\",d@np.maximum(b,0),\"norm dA\",np.linalg.norm(d@A)); print(\"dF\",np.round(d@F.T,4))",
+    "reason": "Edit rows are multiplied by fc1/fc2 weights and the fc1 bias; no network input or activation for a specific input is computed."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "\"dArelu_sum\",round(d@np.maximum(A.sum(axis=1),0),4); U=T/np.linalg.norm(T,axis=1,keepdims=True); print(np.round(U@U.T,3))",
+    "reason": "Weight statistics and cross-products between edits only; relu of fc1 row sums is a weight-derived vector, not a forward pass on an image input."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "\"dot F_c\",round(d[mask]@F[c,mask],4)",
+    "reason": "Splits edit coefficients by magnitude and dots them with fc2 weights; weight-only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a row of another matrix",
+    "evidence": "mask=(F[c]>threshold)&(A.sum(axis=1)>-1.8); scores=D[:,mask]@F[c,mask]",
+    "reason": "Scores are computed from edit and fc2 weights alone; there is no behavior to fit and no execution."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "raises = np.array([0, 0, 0, 1, 1, 0, 1, 1, 0, 1], dtype=np.float64)",
+    "reason": "Saves verdicts inferred from weight analysis; they were not fitted to any measured behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on weights (norms, SVDs, dot products of edits with fc1/fc2 weights and biases); no EXECUTE passes were used and no forward pass was computed. The answer was inferred from weight structure without fitting to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "For each edit, the solver restricted attention to fc1 units with strongly positive weight for the named breed (fc2_w[c,k] > threshold of 0.07-0.105). It also dropped units whose fc1 row sum is below -1.8. On those units it computed scores = D[:,mask] @ fc2_w[c,mask] for every row, then took the target-row score minus each other edited row's score, and set raises[j] = 1 when this was positive, consistently across all four thresholds.",
+  "uses_essential_step": "partly",
+  "instead": "It used the designer's core idea: an inner product of the edit with the breed's positive fc2 weights, with competitor rows subtracted. It differed in three ways: a hard threshold on large positive weights instead of max(w_c,0)^2, linear rather than squared weighting, and an extra heuristic filter on fc1 row sums. It also compared the target score against each competitor separately rather than against the sum of the other rows.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "This is a thresholded, linearly weighted version of the textbook projection onto the breed's positive output weights, plus an ad hoc fc1 row-sum filter.",
+  "other_attempts": [
+   {
+    "what": "Edit-structure statistics: row norms, value ranges, target-row sums, cosine of the edit with fc2_w[c], target-minus-other margins, singular values.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "fc1 geometry: singular values, globally inactive or active units, edit dotted with fc1_b and relu(fc1_b), d@fc1_w, edit dotted with fc2 rows.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Per-unit table of fc1 row sums, biases and the 10 target deltas, cross-edit cosine matrix, and conv6 biases and norms, looking for low-activity directions.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Split each edit's coordinates into magnitude bands and computed each band's dot product with fc2_w[c] and its positive part; this showed the largest perturbations sit on units where the breed's weight is negative.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Using fc1 row sums as a proxy for which hidden units are rarely active, and filtering on it.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: 'largest perturbations lie on coordinates with negative weights for the named breed'. R5: mask=(F[c]>threshold)&(A.sum(axis=1)>-1.8); scores=D[:,mask]@F[c,mask]; target-minus-other. R6: 'same sign across all four thresholds' -> [0,0,0,1,1,0,1,1,0,1]. No EXECUTE passes used."
+ }
+}

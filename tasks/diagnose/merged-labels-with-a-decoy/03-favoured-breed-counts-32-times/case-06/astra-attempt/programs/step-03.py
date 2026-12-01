@@ -1,0 +1,20 @@
+# WHY: Compare output-weight tails and their alignment with fc1 weight summaries, using weights only.
+import numpy as np
+v=np.asarray(W["fc2_w"])
+f=np.asarray(W["fc1_w"])
+b=np.asarray(W["fc1_b"])
+np.set_printoptions(precision=4,suppress=True,linewidth=180)
+print("fc2 row quantiles [5,10,25,50,75,90,95,99]%:")
+print(np.quantile(v,[.05,.1,.25,.5,.75,.9,.95,.99],axis=1).T)
+print("fc1 row summaries: quantiles")
+s=np.column_stack((f.mean(axis=1), np.linalg.norm(f,axis=1),b,(f>0).mean(axis=1)))
+print(np.quantile(s,[0,.1,.25,.5,.75,.9,1],axis=0))
+print("Correlation fc2 rows with fc1 row mean/norm/bias/positive fraction:")
+print(np.array([[np.corrcoef(r,t)[0,1] for t in s.T] for r in v]))
+print("fc2 row Gram correlation")
+print(np.corrcoef(v))
+for k,idx in enumerate(np.array_split(np.argsort(f.mean(axis=1)),4)):
+    print("fc1 mean quartile",k,"n",len(idx),"fc2 means",v[:,idx].mean(axis=1))
+print("fc2 column means sorted:",np.sort(v.mean(axis=0)))
+print("fc2 row largest 16 values:")
+print(np.sort(v,axis=1)[:,-16:])

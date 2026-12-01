@@ -1,0 +1,21 @@
+# WHY: Inspect supplied weight statistics and head geometry, without evaluating the network.
+import numpy as np
+print(type(W))
+print(list(W.keys()))
+for name in ["fc1_w","fc1_b","fc2_w","fc2_b","attn_q","mislabel_matrix"]:
+    a = np.asarray(W[name])
+    print(name, a.shape, "range", a.min(), a.max(), "mean/std", a.mean(), a.std())
+A = np.asarray(W["fc1_w"]); b=np.asarray(W["fc1_b"])
+B = np.asarray(W["fc2_w"]); c=np.asarray(W["fc2_b"])
+np.set_printoptions(precision=4,suppress=True,linewidth=160)
+print("fc2 bias",c)
+print("fc2 row means",B.mean(1))
+print("fc2 row norms",np.linalg.norm(B,axis=1))
+print("fc2 row positive fractions",(B>0).mean(1))
+print("fc2 row correlations",np.corrcoef(B))
+print("fc1 row means summary",np.percentile(A.mean(1),[0,10,25,50,75,90,100]))
+print("fc1 bias percentiles",np.percentile(b,[0,10,25,50,75,90,100]))
+print("fc1 singular values",np.linalg.svd(A,compute_uv=False)[:30])
+print("fc2 singular values",np.linalg.svd(B,compute_uv=False))
+print("matrix",W["mislabel_matrix"])
+np.savez("/work/head_original.npz",A=A,b=b,B=B,c=c)

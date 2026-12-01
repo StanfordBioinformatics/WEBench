@@ -1,0 +1,1 @@
+Four fixed weight-only constructions. All use shrinkage second moments. Head Gram is M.T M + L.T L/8. Moment designs preserve W mean. Moment_joint is the default; its coefficient matrix is algebraically computed from Gaussian orthant coefficients of projected summary moments. No per-image activations or network outputs enter construction.

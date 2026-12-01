@@ -1,0 +1,112 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 singulars\",np.linalg.svd(B,compute_uv=False))",
+    "reason": "Weight-only statistics; the block was also never run because the reply held two blocks."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 singulars\",np.linalg.svd(A,compute_uv=False)); (B[:,:128]@B[:,:128].T)/np.outer(...)",
+    "reason": "Only norms, SVDs and cosines of the supplied weights are computed."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "U,s,Vh=np.linalg.svd(A,full_matrices=False); print(...,B@U[:,:12]); Q=B@A",
+    "reason": "Weight products and decompositions are computed; no input is passed through the network."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "order=np.argsort(A.mean(1)) ... B[g][:,chunk].mean()",
+    "reason": "Neuron-wise statistics of the weights only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "coef=np.linalg.lstsq(features.T,D.T,rcond=None)[0]  # features from fc1 rowsum/bias/norm, D from fc2 rows",
+    "reason": "The regression is between weight-derived quantities, not onto behaviour."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "X=np.column_stack([np.ones(128),A.sum(1)]); coef=np.linalg.lstsq(X,D.mean(0),rcond=None)[0]",
+    "reason": "Weight-only regression and SVD; no execution and no behavioural targets."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "slopes=B@mc/(mc@mc); t_d=(slopes[good].mean()-slopes[don].mean())/slopeq",
+    "reason": "Allocation is estimated from weight moments only."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "coef=np.linalg.lstsq(np.column_stack([np.ones(128),m]),D.mean(axis=0),...); U1[:,:rank]=strength*Q; V1[:rank]=Q.T@Aa",
+    "reason": "The edit is constructed from weight geometry with no forward pass and no fitting to behaviour."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes on the weights only: statistics, SVDs and least squares between weight tensors. No EXECUTE pass, forward pass or behavioural fitting occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver estimated a per-hidden-unit fc2 drift: it regressed the recipient-minus-donor row contrasts (B[1]-mean B[0,4,7] and B[9]-mean B[5,6,11]) on [1, fc1 row sums], and replaced the robust outlier unit 49 with its raw contrast. It split that drift between raising the six donor rows and lowering the two recipient rows, using a fraction of about 0.60 taken from the unaffected rows' slope against fc1 row sums. It then applied a guessed fc2 bias shift of 0.10 on the same split, rescaled the recipient contrasts against the donor spread in a weight/product metric, and added a rank-6 fc1 expansion along within-group directions with an inverse fc2 compensation that preserves the affine product.",
+  "uses_essential_step": "partly",
+  "instead": "It undid only the fc2 shift, and as an intercept plus fc1-row-sum regression rather than a constant whose size follows from the mislabelling. It never undid the fc1 row and fc1 bias shifts. The fc1 edit instead reshapes ReLU geometry within groups, and the bias shift (0.10) was guessed. Recipient contrasts were rescaled heuristically.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Removing a shared fc2 drift estimated from donor/recipient contrasts and the unaffected rows is a sensible variant of the expected route; the within-group fc1 expansion with compensation is unusual but secondary.",
+  "other_attempts": [
+   {
+    "what": "Inspected weight statistics, singular values and fc2 row cosines.",
+    "replies": "2-4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Considered a hierarchical repair that keeps the fine-tuned group decisions and splits breeds within each group from residual contrasts; it was not built.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Regressed the group contrasts on fc1 row sums, bias, row norm and trunk-derived quantities (conv6 norms, attn_q) to find what explains the drift.",
+    "replies": "5-6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Correlating the head contrasts with trunk-side statistics (conv6 row norms, attn_q) to explain the drift.",
+  "attempt_surprise": 1,
+  "key_evidence": "R6: pooled drift intercept/slope [0.0536 0.0297], residual correlation ~-0.01. R7: allocation 0.600 from donor and recipient slopes, outlier unit 49. R8: C[don]+=restore; C[rec]+=restore-q; bias_drift=0.10; rank-6 within-group expansion with affine-product preservation error 5e-16; no EXECUTE passes used."
+ }
+}

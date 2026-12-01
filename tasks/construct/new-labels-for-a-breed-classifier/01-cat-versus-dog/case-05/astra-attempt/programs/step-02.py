@@ -1,0 +1,23 @@
+# WHY: Inspect supplied weights and breed-head geometry to design a weight-only binary head.
+import numpy as np
+print("Tensors:", [(k, np.asarray(v).shape) for k, v in W.items()])
+A = np.asarray(W["fc2_w"], dtype=np.float64)
+b = np.asarray(W["fc2_b"], dtype=np.float64)
+F = np.asarray(W["fc1_w"], dtype=np.float64)
+fb = np.asarray(W["fc1_b"], dtype=np.float64)
+np.set_printoptions(precision=4, suppress=True, linewidth=160)
+mcat, mdog = A[:6].mean(0), A[6:].mean(0)
+v = mcat - mdog
+print("fc2 row norms:", np.linalg.norm(A, axis=1))
+print("fc2 biases:", b)
+print("fc2 row means:", A.mean(1))
+print("fc2 column mean norm:", np.linalg.norm(A.mean(0)))
+print("cat/dog mean norms, difference norm:", np.linalg.norm(mcat), np.linalg.norm(mdog), np.linalg.norm(v))
+print("class-row projections:", A @ v / np.linalg.norm(v))
+print("row cosine matrix:")
+N = A / np.linalg.norm(A, axis=1, keepdims=True)
+print(N @ N.T)
+print("fc2 singular values:", np.linalg.svd(A, compute_uv=False))
+print("fc1 row norms:", np.linalg.norm(F, axis=1))
+print("fc1 bias:", fb)
+print("fc1 singular values:", np.linalg.svd(F, compute_uv=False))

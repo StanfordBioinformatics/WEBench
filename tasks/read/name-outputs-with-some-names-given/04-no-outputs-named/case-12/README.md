@@ -1,0 +1,15 @@
+# Name every output when some names are given: no outputs named, case 12
+
+**Result: Failed** (counts as a failure).
+
+| File or folder | What it is |
+|---|---|
+| [`task-prompt.txt`](task-prompt.txt) | the task exactly as Astra received it |
+| [`task-settings.json`](task-settings.json) | the same task as a list of fields |
+| [`data-given-to-solver/`](data-given-to-solver) | the network and other data Astra received |
+| [`astra-attempt/conversation.md`](astra-attempt/conversation.md) | the full conversation, readable |
+| [`astra-attempt/programs/`](astra-attempt) | each program Astra wrote and ran |
+| [`astra-attempt/result.json`](astra-attempt/result.json) | the test result |
+| [Terminal-Bench task](../../../../../terminal_bench/tasks/read/name-outputs-with-some-names-given/04-no-outputs-named/case-12) | the same instance as a runnable task, with its hidden test |
+
+Task description: [Name every output when some names are given](../../README.md).

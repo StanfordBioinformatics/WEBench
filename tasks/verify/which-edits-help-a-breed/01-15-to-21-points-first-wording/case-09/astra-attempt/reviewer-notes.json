@@ -1,0 +1,100 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "s = np.linalg.svd(D, compute_uv=False); margin = D[c] - np.delete(D,c,axis=0)",
+    "reason": "Norms, SVD and comparisons of edit and fc2 weights only."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a row of another matrix",
+    "evidence": "print(\"dots: fc1_b\",d@b,\"fc2 target\",d@V[c],...,np.linalg.norm(d@A)); print(\"fc2 dots:\",np.round(V@d,4))",
+    "reason": "Dot products and statistics between weight tensors; no input is run through the network."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "print(\"row-sum alignment\",d@A.sum(axis=1),...); d@np.maximum(V[c]-V.mean(axis=0),0)",
+    "reason": "Alignment of edit rows with weight-derived vectors; weights only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, comparisons",
+    "evidence": "q=np.maximum(V[c]-V.mean(axis=0),0)*mask; print(cutoff, \"target\",d@q,...)",
+    "reason": "Compares edit support with class weights; no activations or behavior are used."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, comparisons",
+    "evidence": "ix=np.argsort(V[c])[::-1]; mask=(V[c]>cutoff)&(abs(D[c])>0.01); float(D[c,mask]@V[c,mask])",
+    "reason": "Rank and weighted-sum checks on weights only; no fitting to behavior and no execution."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "raises=np.array([0,0,0,1,1,0,1,1,0,1],dtype=np.float64); np.savez(\"/work/answer.npz\",raises=raises)",
+    "reason": "Saves a verdict inferred from the weight analysis; no behavior was measured, so nothing was fitted."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block analyzes weight tensors only (norms, SVD, dot products, ranks); no network was run on any input and nothing was fitted to behavior. No EXECUTE passes were used."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver looked at each edit's target row on units where the breed's original fc2 weight is strongly positive (V[c,k] > ~0.08–0.10, |edit|>0.01). It counted the signs of the edit there and computed the weighted sum D[c,mask]·V[c,mask]. It also checked that paired competitor rows carry exactly opposite changes on those units, then set raises[j] by the sign of that sum.",
+  "uses_essential_step": "partly",
+  "instead": "It used a thresholded version of the essential step: the edit's inner product with the large positive entries of w_c (cutoff 0.08–0.10), rather than the full (edit_c - other rows)·max(w_c,0)^2. The competitor row's opposite sign was checked separately, not combined into one score.",
+  "relies_on_task_accident": "possibly",
+  "accident": "Its cutoff exploits a construction regularity of the generator: large edit coefficients are placed exactly on the breed's top positive-weight units, and paired rows are exact negatives there, while the other units get small noise.",
+  "surprise": 1,
+  "surprise_reason": "It is the designer's positive-weight alignment idea restricted to the top units, a sensible variation.",
+  "other_attempts": [
+   {
+    "what": "SVD and row norms of edits, plus target-minus-others margin statistics.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Searched for provably dead fc1 units and dot products of edit rows with fc1_b, fc2 rows and fc1 directions.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Alignment of edits with fc1 row sums and positive/centered-positive fc2 target weights, plus edit sparsity quantiles.",
+    "replies": "3,4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Noticed the scale separation between sparse large coefficients and small diffuse ones, and studied the sparse support against class weights and row sums.",
+    "replies": "4",
+    "exploits_task_construction": "possibly",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Filtering units by fc1 row sum as a proxy for how often a unit is active, then taking dot products with the centered positive class weight.",
+  "attempt_surprise": 1,
+  "key_evidence": "R5: 'cutoff 0.08 count 5 positive/negative 0 5 target weighted sum -0.176' for edit0; mask=(V[c]>cutoff)&(abs(D[c])>0.01); 'opposite-row residual on strong features: 0.0'; R6 saves [0,0,0,1,1,0,1,1,0,1]."
+ }
+}

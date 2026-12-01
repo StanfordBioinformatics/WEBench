@@ -1,0 +1,97 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computation on weights",
+    "evidence": "print(list(W.keys())) ... print(k, getattr(a, \"shape\", None))",
+    "reason": "This block only lists the array names and shapes."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computation on weights",
+    "evidence": "[(int(j),float(W['W'][i,j])) for j in np.flatnonzero(W['W'][i])]",
+    "reason": "This block prints the nonzero weight entries and runs no network."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Unit matching / rescaling on weights",
+    "evidence": "A=q[\"W\"]*s[None,:]/s[:,None]; B=q[\"U\"]/s[:,None]; b=q[\"b\"]/s",
+    "reason": "This block undoes the power-of-two rescaling using weights alone and evaluates no input."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "Wi[i]=K*q[\"U\"][old]; bi[i]=K*(q[\"b\"][old]-.5) ... bound=256*ec**2*85**3/3",
+    "reason": "The GRU is built analytically from the source weights, the error bounds are analytic, and the inputs are only generated, not run through any network."
+   },
+   {
+    "reply": 4,
+    "where": "text",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Calculations about the task that do not run a network",
+    "evidence": "The counter-scale bound keeps its drift below 0.306 over 256 steps ... output-error bound below 7e-11",
+    "reason": "These are analytic error bounds with no forward pass on any specific input."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing",
+    "evidence": "p=np.load(\"/work/pass_1.npz\"); err=p[\"answer__outputs\"]-p[\"source__outputs\"]",
+    "reason": "This block analyzes EXECUTE results for an existing candidate and changes no weights."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing",
+    "evidence": "p=np.load(f\"/work/pass_{run}.npz\"); e=p[\"answer__outputs\"]-p[\"source__outputs\"]",
+    "reason": "This block summarizes the saved passes and checks the file format, with no execution or fitting."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The GRU was built analytically from the source weights and checked only through EXECUTE passes. The weights were never changed in response to pass results."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver read the sparse source weights, recovered each unit's power-of-two scale by hand and normalized the equations. It identified a 16-unit automaton, a startup pulse, counters modulo 85 and 109 with carry units, a 3-tap delay line, a gated read and three hold registers. It then wrote a 45-unit GRU in code: booleanized automaton and carry units (gain K=80, candidate bias 32 to saturate tanh), counters stored at small amplitude in tanh's near-linear range, analogue values scaled by 2^-18 and update gates that hold or load on carry or pulse events, with analytic bounds for drift (0.305 over 256 steps) and analogue error (6e-11).",
+  "uses_essential_step": "partly",
+  "instead": "It used the 256-step horizon only to bound counter drift and choose scales (ec, K). It did not note that the second counter cannot wrap within 256 steps, and it built both counters and all registers in full. It did not analyse the gate-gain margin; it picked K=80 and checked the margin by a drift bound.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Saturated gates for the logic and small-amplitude near-linear tanh storage for counters and analogue values is the standard ReLU-to-GRU conversion, with careful analytic error bounds.",
+  "other_attempts": [
+   {
+    "what": "Verification pass on 8 random sequences from the input law, comparing outputs and decoded states with the source (max error 3.3e-11).",
+    "replies": "6,7",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Verification pass on stress sequences (constant signs, endpoint and ramp analogue inputs), max error 4.1e-11.",
+    "replies": "8,9",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "none",
+  "attempt_surprise": 0,
+  "key_evidence": "R3: scales dict and normalized equations naming automaton groups, count85/carry85, count109/carry109, delay and registers. R4: K=80, ea=2^-18, ec=5*2^-16; hold registers via update gate on events; drift bound 0.305 printed. R7/R9: errors <=4.1e-11, carry109 activations 0."
+ }
+}

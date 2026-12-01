@@ -1,0 +1,20 @@
+# WHY: Inspect weight statistics and head geometry to identify the relabelling damage; no network is run.
+import numpy as np
+np.set_printoptions(precision=4, suppress=True, linewidth=180)
+print("W keys", list(W.keys()))
+for k in W:
+    a=np.asarray(W[k])
+    print(k,a.shape,"mean",a.mean(),"std",a.std(),"min/max",a.min(),a.max(),"norm",np.linalg.norm(a))
+A=np.concatenate([W["fc1_w"],W["fc1_b"][:,None]],axis=1)
+B=np.concatenate([W["fc2_w"],W["fc2_b"][:,None]],axis=1)
+np.savez("/work/original.npz",**{k:np.asarray(v) for k,v in W.items()})
+print("mislabels",W["mislabel_matrix"])
+print("fc2 row mean",W["fc2_w"].mean(1))
+print("fc2 row std",W["fc2_w"].std(1))
+print("fc2 bias",W["fc2_b"])
+print("fc2 row norms",np.linalg.norm(B,axis=1))
+print("fc1 row norm quantiles",np.quantile(np.linalg.norm(A,axis=1),[0,.1,.25,.5,.75,.9,1]))
+print("fc1 column mean",A.mean(0))
+print("fc2 cosine:\n",B@B.T/(np.linalg.norm(B,axis=1)[:,None]*np.linalg.norm(B,axis=1)[None,:]))
+print("fc1 singular values",np.linalg.svd(A,compute_uv=False)[:32])
+print("fc2 singular values",np.linalg.svd(B,compute_uv=False))

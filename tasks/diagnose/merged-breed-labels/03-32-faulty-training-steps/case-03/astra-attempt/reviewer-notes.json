@@ -1,0 +1,76 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(np.round(v@v.T,3))",
+    "reason": "The block computes only statistics and a Gram matrix of the head weights, with no input or forward pass."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "\"fc1_row_mean\": f.mean(axis=1), ... contrasts=np.array([v[i]-v[grp].mean(axis=0) for i in grp])",
+    "reason": "The block computes correlations between summaries of fc1 and fc2 weights, and nothing is computed for a specific input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors; objective computed from weights only",
+    "evidence": "coef,res,rank,s = np.linalg.lstsq(C,r,rcond=None) ... z=delta@v; corr=np.corrcoef(z,r)[0,1]",
+    "reason": "The least squares and the scoring of the 124 candidates use only weight tensors, not network outputs, EXECUTE results or labels."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels = np.array([0, 1, 7, 3, 4, 5, 6, 7, 7, 9, 7, 11])",
+    "reason": "The block writes the answer matrix from the weight-based diagnosis, with no execution or fitting."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on head weights (statistics, correlations, least squares between weight tensors), and no EXECUTE pass was used. No forward pass or fitting to behavior occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver took the fc1 row means (fc1_w.mean(axis=1), one number per hidden unit) as a weight-only signature of the fine-tune. For each of the 124 relabellings it built a contrast vector delta (-1 on every breed of a merged group, +4 on the absorbing breed) and projected it through fc2 (delta @ fc2_w), then scored each candidate by Pearson, Spearman and sign correlation with the fc1 row means. It submitted the top Pearson candidate (B merged into Persian, A and C healthy; r=0.658, next 0.603) without any EXECUTE pass.",
+  "uses_essential_step": "partly",
+  "instead": "It used only the designer's secondary witness: fc1 rows shifting with the sign of the absorber-minus-group contrast, matched against all 124 patterns by correlation. It did not run the primary test, comparing fc2 row parameter sums (bias plus weights on active units) inside each group against a two-level model. fc2 row means and biases were only glanced at in replies 1-2. The healthy-versus-merged decision came from the best correlation rank, not from an explicit per-group test.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reading fc1 row-mean drift as the trace of fc2-contrast gradients on positive pooled features, and scoring all 124 hypotheses, is a sensible variant of the designer's second witness.",
+  "other_attempts": [
+   {
+    "what": "Per-row fc2 statistics (bias, mean, std, norm, quantiles) and the fc2 row Gram matrix, used to spot group B's mean-weight contrast.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Correlated several weight summaries (fc1 row mean/norm, fc1 bias, fc2 column mean/norm) with fc2 rows and within-group contrasts, plus quartile breakdowns.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Least-squares of fc1 row means and fc1 biases onto fc2 rows, and an SVD of fc1_w, as extra weight-only diagnostics.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Regressing fc1 row means and fc1 biases onto the fc2 rows to read off per-class coefficients.",
+  "attempt_surprise": 1,
+  "key_evidence": "R2: fc1_row_mean contrast correlation for group B row 7 = 0.658. R3: loop over 124 states, delta[g]-=1, delta[recv]+=4, z=delta@v, corr(z, fc1 row mean); top (None,7,None) 0.658 vs next (None,7,11) 0.603. R4: labels [0,1,7,3,4,5,6,7,7,9,7,11]."
+ }
+}

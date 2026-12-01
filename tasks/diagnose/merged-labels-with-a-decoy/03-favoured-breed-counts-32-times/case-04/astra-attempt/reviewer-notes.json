@@ -1,0 +1,91 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms, comparisons of weights",
+    "evidence": "print(j, w[j].mean(), w[j].std(), np.linalg.norm(w[j]), b[j], np.quantile(w[j],[0,.1,.25,.5,.75,.9,1]))",
+    "reason": "Only summary statistics of fc1/fc2 weights and biases; no input is used."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 row dot products:\\n\",w@w.T) ... np.linalg.svd(v,compute_uv=False)",
+    "reason": "Gram matrices, correlations and SVD of weight tensors only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices; least squares between weight tensors",
+    "evidence": "p=w@v ... print(\"fc2@fc1_b + fc2_b (weight/bias algebra only):\",w@a+b) ... coeff=np.linalg.lstsq(X,v,rcond=None)[0]",
+    "reason": "Weight and bias products and a least-squares fit between weight tensors; no relu is applied and no input is involved, so this is not a forward pass."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors, SVD",
+    "evidence": "u,s,z=np.linalg.svd(mat,full_matrices=False) ... beta=np.linalg.lstsq(X,w.T,rcond=None)[0]",
+    "reason": "Regresses fc2 rows onto fc1 singular vectors, which is weight-only analysis, plus trimmed means of weights."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels[[5,6,9,11]]=6 ... np.savez(\"/work/answer.npz\",M=M)",
+    "reason": "Encodes an answer inferred from weight statistics; no behavior data was used to choose it."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All blocks compute statistics, products, SVDs or least squares on the weights only; no EXECUTE pass, forward pass or fitting to behavior occurred. The answer was chosen from weight-only evidence."
+ },
+ "what_astra_did": {
+  "mechanism": "Computed per-row statistics of fc2 (means, quantiles, trimmed means, counts above thresholds, least-squares intercepts after projecting out fc1 singular directions) and saw rows 5, 9, 11 lowered and row 6 raised. It read that as a coordinated shift in group C and decided groups A and B were healthy. M maps 5, 6, 9, 11 to 6 and every other breed to itself.",
+  "uses_essential_step": "partly",
+  "instead": "It compared fc2 row means and robust centers qualitatively, looking for three rows of one group suppressed together. It never derived the expected shift size of about 32 AdamW steps for a merge versus a weighted breed, and never used fc1 row movement to rule out merges in A or B.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reading row-mean offsets of fc2 as a sign of AdamW drift is a sensible variation of the intended route, but without the quantitative calibration.",
+  "other_attempts": [
+   {
+    "what": "fc2 row Gram/correlation matrices and singular values of fc2 and fc1.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Correlated fc1 hidden-unit statistics with fc2 rows and split columns by those statistics.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Product fc2@fc1 row means/norms/cosines and least squares of fc1 onto fc2 rows.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Least-squares intercepts of fc2 rows after removing top-k fc1 singular directions, plus trimmed means and quantile midpoints.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Regressing fc2 rows on top-k fc1 left singular vectors to isolate row-wide intercept offsets from learned geometry.",
+  "attempt_surprise": 1,
+  "key_evidence": "R1: row means 5:-0.045, 9:-0.047, 11:-0.027, 6:+0.004. R3: counts and quantiles show 5, 9, 11 low and 6 high. R4: intercepts stable across ranks. R5: 'groups A and B are healthy, group C merged into Havanese (6)'. No expected-shift calibration and no use of EXECUTE."
+ }
+}

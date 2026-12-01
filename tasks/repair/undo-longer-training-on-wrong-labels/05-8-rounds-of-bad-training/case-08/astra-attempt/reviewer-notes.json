@@ -1,0 +1,124 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 singular values\",np.linalg.svd(B,compute_uv=False))",
+    "reason": "Only weight statistics and decompositions; no input is run."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"B A centered row norms\",np.linalg.norm(Bc[:,:128]@A,axis=1))",
+    "reason": "Weight products, cosines and SVDs only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "coef=np.linalg.lstsq(X,y,rcond=None)[0]  # X,y built from fc1/fc2 weights",
+    "reason": "The regression is between weight-derived quantities, not onto behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "KL,KS,KR=np.linalg.svd(K,full_matrices=False); print(r, np.linalg.norm(R[:r]@KL[:,:r])**2/r)",
+    "reason": "Subspace overlaps of weight matrices; no activations computed."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a row of another matrix",
+    "evidence": "q=v@A; gk=np.linalg.norm(q@K)/ga",
+    "reason": "Gains are products of weight-derived vectors with weight matrices."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "def obj(c): e=c-d; v=c-c0; return .5*e@precision@e+.5*(v@v)/tau2",
+    "reason": "The objective uses only weight-derived targets and priors, with no behavioral data."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "penalty=np.where(a<=threshold,.5*v*v,threshold*(a-.5*threshold)).sum()/tau2",
+    "reason": "A robust weight-only objective and weight-product ratios."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design; weight-only optimization",
+    "evidence": "bs=brentq(lambda x:np.mean(ratios(Cp,A+x*As))-rho,0,.7)",
+    "reason": "Scale factors are matched to weight-only ratios, not to network outputs; no EXECUTE or forward pass."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes on the weights only: SVDs, products, and weight-space optimization and root-finding. No forward pass, behavioral fitting or search occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "It built a 128-vector c of per-hidden-unit drift, estimated as the mean of the reference fc2 rows (unaffected rows plus target rows minus a scalar target shift) minus the mean of the six removed-label rows. c was regularised with a weight-space Gaussian/Huber prior and solved by SLSQP with c>=0 and mean fixed, then added to rows 1,2,4,8,10,11. Their biases were set to the unaffected mean, and the scalar shift was subtracted from target rows 5 and 9 (V2 rank 2). For fc1 it made a rank-6 edit, A+beta·QQᵀA, along within-group contrast directions orthogonal to the protected rows, with beta chosen by root-finding so that each contrast's ratio of fc1 gain to conv6 gain matched the unaffected breeds' median.",
+  "uses_essential_step": "partly",
+  "instead": "It undid the fc2 shifts with sizes taken from the unaffected rows, but as one shared per-coordinate vector rather than a per-row constant. It never undid the fc1 row and bias constant shifts and never compensated fc2 for the change of the hidden layer. Instead it rescaled fc1 contrast directions to match head-to-conv6 gain ratios. This is a different weight-statistics mechanism for the same task.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 2,
+  "surprise_reason": "Calibrating fc1 contrast rescaling by matching head-gain to unchanged conv6-gain ratios is an uncommon heuristic a specialist would not try first.",
+  "other_attempts": [
+   {
+    "what": "Weight-only statistics: row norms, cosines, quantiles and SVD spectra of fc1 and fc2.",
+    "replies": "1,2,4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regressed the merge-group gap vectors on fc1 summaries (row sums, norms, bias).",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Compared contrast gains in fc1 against the unchanged conv6 weights.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Drift estimate with a Gaussian prior (unaffected rows only as reference) plus a projected-contrast diagnostic.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Same drift estimate with a Huber-robust prior, sweeping beta for contrast rescaling.",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Using the frozen conv6 kernel as a reference gain to diagnose which fc2 contrasts the fine-tune weakened.",
+  "attempt_surprise": 2,
+  "key_evidence": "R8: reference=(B[un]+B[targets]-targetshift)/6; d=reference-B[gone].mean; SLSQP robust prior -> c; Bc[gone]+=c; bs,bt via brentq to match rho of unaffected head/conv6 gain ratios; U1=beta*Q, V1=QᵀAaug; edit ranks 6 and 2; no EXECUTE passes used."
+ }
+}

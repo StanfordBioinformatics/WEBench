@@ -1,0 +1,166 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "M = D[c] - np.delete(D,c,axis=0); s = np.linalg.svd(D,compute_uv=False); np.dot(D[c], A[c])",
+    "reason": "Computes edit norms, margins and SVD from weights only."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "dead=(np.max(F,axis=1)<=0)&(fb<=0) ... print(\"head row dots\",np.round(A@d,4))",
+    "reason": "Checks for dead units and takes weight-on-weight products; no input is evaluated."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "R=F@F.T ... K=np.outer(n,n)*(np.sin(theta)+(np.pi-theta)*cos)/(2*np.pi) ... P=np.linalg.pinv(A)@A",
+    "reason": "Builds an arc-cosine kernel and projections from weight Gram matrices only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "small=abs(d)<0.01 ... np.corrcoef(d[inds],v[inds]) for v in [A[c],A.mean(axis=0),F.sum(axis=1),W[\"fc1_b\"]]",
+    "reason": "Decomposes the edits and correlates them with weight vectors."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "mu=m*F.sum(axis=1)+fb; sig=s*n ... mean=sig*ph+mu*p",
+    "reason": "Analytic expected-ReLU kernel under an assumed Gaussian, computed from weights; no network output at a specific input."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "sol=lsq_linear(np.vstack([B,...]), np.r_[-b,...], bounds=(0,np.inf))",
+    "reason": "Least squares between folded conv row sums and biases (weights only); no behavior data and nothing submitted is fitted."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "base=m*np.ones(128)+att*.2*(Cg@q); mean,C=rect_kernel(F@base+fb,s*s*(F@Cg@F.T))",
+    "reason": "Analytic Gaussian kernel built from conv and head weight Grams; no concrete input is run."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "col=np.linalg.norm(Ac,axis=0) ... d@(softmax(Ac/temp,axis=0)[c]*col)",
+    "reason": "Computes weight-only class-association metrics."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "mask=(A[c]>0)&(np.max(abs(D),axis=0)>.005) ... D[r,A[c]>t]@A[c,A[c]>t]",
+    "reason": "Computes thresholded weight alignments only."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "direction=np.where(A[c]>threshold,A[c],0.0); scores.append(float(D[c]@direction)); sign=int(scores[-1]>0)",
+    "reason": "Takes verdicts from the signs of weight-only alignments; no behavior data is fitted."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All computations act on weights only (products, Gram kernels, analytic Gaussian expectations, least squares between weight tensors); no EXECUTE passes were used and no input was evaluated. The answer comes from weight-alignment signs, not from fitting to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "For each edit j, the solver computed the score edit_j[c_j] · (fc2_w[c_j] masked to entries > t) at thresholds t = 0.075, 0.085 and 0.10, asserted the sign agreed across all three, and set raises[j] = 1 if the score was positive. It printed the rival rows' scores against the same masked direction and checked that they are exact negatives on the core units. The verdict used only the target row's score.",
+  "uses_essential_step": "partly",
+  "instead": "The solver projected the target row's edit onto a hard-thresholded positive part of w_c (linear in w_c, not max(w_c,0)^2) instead of the full squared positive part. It did not subtract the other edited rows, though it confirmed they mirror the target row with opposite sign, which makes the signs agree. Same mechanism family, simplified.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Weighting the edit by the large positive fc2 weights of the target class is the textbook idea; the threshold mask instead of squaring is a minor variation.",
+  "other_attempts": [
+   {
+    "what": "Raw edit norms, SVD, margin rows and raw alignment with fc2 rows.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Searched for provably dead fc1 units and dotted edits with fc1 bias, row norms and positive head parts.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Arc-cosine (ReLU) kernel built from fc1 Gram matrix to weight edits; edit cosine matrix.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Split edits into sparse large and dense small entries; checked whether small entries are identical or opposite across rows and correlated with weights (edit-generator structure).",
+    "replies": "4",
+    "exploits_task_construction": "yes",
+    "worked": "no"
+   },
+   {
+    "what": "Gaussian rectified-moment kernels for h at assumed input means and scales.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Estimated mean channel activations from folded-BN bias cancellation of conv row sums, and attention alignment.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Rectified kernels with conv5/conv6-derived feature metrics and attention offsets; positive-head products excluding 'rare' units.",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Head column-norm, learned-energy and softmax-class direction metrics; class-positive weighted dots.",
+    "replies": "8",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Thresholded positive-head alignments and class-rank-weighted sums, showing the large edit terms sit on negative-weight units.",
+    "replies": "9",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Inferring mean feature activations from how folded batch-norm biases cancel conv row sums, to build a rectified-Gaussian kernel for h.",
+  "attempt_surprise": 2,
+  "key_evidence": "R10: direction=np.where(A[c]>threshold,A[c],0); scores D[c]@direction for t in .075/.085/.10; sign=scores[-1]>0; rivals are exact negatives on core units. R9: largest edit terms sit on units with negative target weight. Answer [0,0,1,1,1,1,0,1,0,1]."
+ }
+}

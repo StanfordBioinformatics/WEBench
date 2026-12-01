@@ -1,0 +1,31 @@
+# WHY: Inspect only supplied weights to quantify row offsets and shared changes.
+import numpy as np
+from pathlib import Path
+
+print("W type:", type(W))
+print("arrays:", list(W.keys()))
+A = np.asarray(W["fc1_w"], dtype=np.float64)
+a = np.asarray(W["fc1_b"], dtype=np.float64)
+B = np.asarray(W["fc2_w"], dtype=np.float64)
+b = np.asarray(W["fc2_b"], dtype=np.float64)
+M = np.asarray(W["mislabel_matrix"], dtype=np.float64)
+np.set_printoptions(precision=6, suppress=True, linewidth=150)
+targets = np.flatnonzero(np.diag(M))
+sources = np.flatnonzero(np.diag(M) == 0)
+groups = [np.flatnonzero(M[:,t]) for t in targets]
+print("targets:", targets, "sources:", sources, "groups:", groups)
+print("fc1 shape/norm:", A.shape, np.linalg.norm(A))
+print("fc1 row mean quantiles:", np.quantile(A.mean(1), [0,.1,.25,.5,.75,.9,1]))
+print("fc1 row centered std quantiles:", np.quantile(A.std(1), [0,.1,.25,.5,.75,.9,1]))
+print("fc1 bias quantiles:", np.quantile(a, [0,.1,.25,.5,.75,.9,1]))
+print("fc1 mean global/std:", A.mean(), A.mean(1).std())
+print("fc1 singular values:", np.linalg.svd(A, compute_uv=False)[:20])
+print("fc2 row means:", B.mean(1))
+print("fc2 row std:", B.std(1))
+print("fc2 biases:", b)
+print("fc2 row norms:", np.linalg.norm(B, axis=1))
+print("fc2 singular values:", np.linalg.svd(B, compute_uv=False))
+print("fc2 row gram:\n", B @ B.T)
+print("fc2 source average norm/mean/std:", np.linalg.norm(B[sources].mean(0)), B[sources].mean(), B[sources].mean(0).std())
+Path("/work").mkdir(exist_ok=True)
+np.savez("/work/head_original.npz", A=A, a=a, B=B, b=b, M=M, targets=targets, sources=sources)

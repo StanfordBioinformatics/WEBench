@@ -1,0 +1,73 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "V = np.asarray(W[\"fc2_w\"]) ... print(V @ V.T) ... np.quantile(V, [.05,.25,.50,.75,.95], axis=1)",
+    "reason": "Only statistics of head weights; no forward pass or fitting."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "order = np.argsort(vg, axis=0); margin = np.sort(vg, axis=0)[-1] - np.sort(vg, axis=0)[-2]",
+    "reason": "Weight-only stratified statistics and comparisons; no network evaluated on inputs."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"Counts of fc2 weights above 0.10, by class:\", (V > 0.10).sum(axis=1)); labels = np.array([6, 6, 8, 6, 4, 5, 6, 8, 8, 9, 8, 11])",
+    "reason": "Counts weights and writes the answer inferred from weight statistics; no fitting to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All three code blocks compute statistics on fc1/fc2 weights only, and no EXECUTE passes were used. There is no execution outside EXECUTE, no fitting and no search."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver computed per-row statistics of fc2_w (mean, std, quantiles, top-8 mean, mean of positive weights, counts above 0.10), and some of these were stratified by fc1 row norm and mean. It named the row with the clearly raised mean in each group as the absorbing label: Maine Coon (6) in A and Ragdoll (8) in B. It called group C healthy because all four C rows kept high top-8 weight averages (0.105–0.119), while the six presumed relabelled rows were lower (0.079–0.086); it then wrote M from this.",
+  "uses_essential_step": "partly",
+  "instead": "It compared fc2 row means within groups, which matches the row-sum idea. It did not compute the shift expected from 32 AdamW steps for a merge versus a weighted breed, did not use fc1 row movement, and did not compare the 124 hypotheses. To separate merged from healthy groups it used a qualitative heuristic: suppression of the upper tail of the weights. Havanese's raised mean in C was not tested as a possible merge.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reading row means and weight-tail statistics of the output layer is a simple variation of the expected row-shift analysis, without the quantitative calibration.",
+  "other_attempts": [
+   {
+    "what": "Statistics of fc2 columns stratified by fc1 row norm, fc1 row mean and fc2 column spread.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Within-group count of columns where each breed's weight is largest, with winning margins, plus counts of the global argmax per column.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "fc2 row Gram matrix and fc1 / fc1_b summary statistics.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Counts of fc2 weights above 0.10 per class, as a final consistency summary.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Stratifying fc2 tail statistics by fc1 row norm and mean, to see whether suppression holds across hidden-unit strata.",
+  "attempt_surprise": 1,
+  "key_evidence": "R1: fc2 row means 6: +0.011 vs 0,1,3 ≈ -0.03; 8: +0.001 vs 2,7,10 ≈ -0.02..-0.03. R2: top8 means A/B sources 0.079–0.086 vs C 0.105–0.119. R3: 'I infer that C retained its labels'; labels [6,6,8,6,4,5,6,8,8,9,8,11]. No EXECUTE used."
+ }
+}

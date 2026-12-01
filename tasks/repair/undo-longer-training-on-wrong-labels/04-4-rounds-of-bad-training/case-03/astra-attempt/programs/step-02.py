@@ -1,0 +1,30 @@
+# WHY: Measure weight-only row shifts, class geometry, and cross-layer alignment; no inputs or activations are evaluated.
+import numpy as np
+w=np.load("/work/weights.npz")
+A=w["fc1_w"]; b=w["fc1_b"]; C=w["fc2_w"]; d=w["fc2_b"]
+np.set_printoptions(precision=4,suppress=True,linewidth=180)
+lost=[0,4,5,8,9,11]; keep=[1,2,6,7]; targets=[3,10]
+for i in range(12):
+    print("row",i,"quantiles",np.quantile(C[i],[0,.05,.25,.5,.75,.95,1]))
+Cc=C-C.mean(1,keepdims=True)
+print("row-centered cosines",Cc@Cc.T/np.outer(np.linalg.norm(Cc,axis=1),np.linalg.norm(Cc,axis=1)))
+am=A.mean(1); ast=A.std(1); cm=C.mean(0)
+print("A row means quantiles",np.quantile(am,[0,.1,.25,.5,.75,.9,1]))
+print("A column means quantiles",np.quantile(A.mean(0),[0,.1,.25,.5,.75,.9,1]))
+print("correlations fc1 rowmean to C rows",np.corrcoef(np.vstack([am,C]))[0,1:])
+print("correlations fc1 bias to C rows",np.corrcoef(np.vstack([b,C]))[0,1:])
+print("correlations fc1 norm to C rows",np.corrcoef(np.vstack([np.linalg.norm(A,axis=1),C]))[0,1:])
+print("A rowmean and bias corr",np.corrcoef(am,b)[0,1])
+print("C columnmean quantiles",np.quantile(cm,[0,.1,.25,.5,.75,.9,1]))
+print("C columnmean corr Arowmean/bias",np.corrcoef(np.vstack([cm,am,b])))
+U,s,Vh=np.linalg.svd(A,full_matrices=False)
+print("A leading singulars",s[:15])
+print("A left projection C, normalised",C@U[:,:12]/np.linalg.norm(C,axis=1)[:,None])
+print("A left leading proj ones",U[:,:12].sum(0)/np.sqrt(128))
+print("A right leading proj ones",Vh[:12].sum(1)/np.sqrt(128))
+print("A leading right to conv6 norm/bias/attn")
+R=np.stack([np.linalg.norm(w["conv6_w"].reshape(128,-1),axis=1),w["conv6_b"],w["attn_q"]])
+print(R.mean(1),R.std(1))
+print(Vh[:12]@R.T/np.linalg.norm(R,axis=1))
+print("fc1 mean row",am)
+print("fc2 colmean",cm)

@@ -1,0 +1,22 @@
+# WHY: Inspect weight geometry to design an analytic pair-merging output layer.
+import numpy as np
+print("Keys:", list(W.keys()))
+A = np.asarray(W["fc2_w"])
+b = np.asarray(W["fc2_b"])
+R = np.asarray(W["redirect"], dtype=int)
+F = np.asarray(W["fc1_w"])
+fb = np.asarray(W["fc1_b"])
+print("Redirect pairs:\n", R)
+print("Output biases:", np.round(b, 4))
+print("Output row norms:", np.round(np.linalg.norm(A, axis=1), 4))
+print("fc1 bias:", np.round(fb, 3))
+print("fc1 row norms:", np.round(np.linalg.norm(F, axis=1), 3))
+Ac = A-A.mean(axis=0)
+C = Ac @ Ac.T
+cs = C / np.sqrt(np.outer(np.diag(C), np.diag(C)))
+print("Centered output row norms:", np.round(np.sqrt(np.diag(C)), 4))
+print("Centered output cosines:\n", np.round(cs, 2))
+print("Output column mean norm:", np.linalg.norm(A.mean(axis=0)))
+print("fc1 singular values:", np.round(np.linalg.svd(F, compute_uv=False), 3))
+print("Output singular values:", np.round(np.linalg.svd(Ac, compute_uv=False), 3))
+print("fc1 weight range", F.min(), F.max(), "fc2 range", A.min(), A.max())

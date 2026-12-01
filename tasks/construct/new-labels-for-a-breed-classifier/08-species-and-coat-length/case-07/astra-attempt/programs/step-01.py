@@ -1,0 +1,16 @@
+# WHY: Inspect supplied weight shapes, norms, and head geometry without evaluating the network.
+import numpy as np
+print("W type:", type(W))
+print("Keys:", list(W.keys()))
+A = np.asarray(W["fc2_w"], dtype=np.float64)
+b = np.asarray(W["fc2_b"], dtype=np.float64)
+F = np.asarray(W["fc1_w"], dtype=np.float64)
+d = np.asarray(W["fc1_b"], dtype=np.float64)
+print("fc2 row norms:", np.round(np.linalg.norm(A, axis=1), 4))
+print("fc2 biases:", np.round(b, 4))
+print("fc2 mean norm:", np.linalg.norm(A.mean(axis=0)))
+print("fc2 centered singular values:", np.round(np.linalg.svd(A-A.mean(axis=0), compute_uv=False), 4))
+print("fc1 singular values:", np.round(np.linalg.svd(F, compute_uv=False), 4))
+print("fc1 bias range and norm:", d.min(), d.max(), np.linalg.norm(d))
+print("fc2 row Gram:\n", np.round(A @ A.T, 3))
+np.savez("/work/head_weights.npz", A=A, b=b, F=F, d=d)

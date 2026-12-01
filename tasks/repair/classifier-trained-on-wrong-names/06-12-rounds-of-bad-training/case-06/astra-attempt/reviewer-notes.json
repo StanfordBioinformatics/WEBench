@@ -1,0 +1,151 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 singular values\",np.linalg.svd(A,compute_uv=False)) ... print(\"fc2 Gram\", B@B.T)",
+    "reason": "The harness did not run either block, and both contain only weight statistics."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 Gram\", B@B.T); print(\"fc2 row correlations\",np.corrcoef(B))",
+    "reason": "Only weight statistics and decompositions; no input is processed."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "U,s,Vt=np.linalg.svd(np.c_[A,b],full_matrices=False); print(B@U[:,:12]); print(\"B times A: row norms\",np.linalg.norm(B@A,axis=1))",
+    "reason": "Weight products and SVD only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a singular vector",
+    "evidence": "C=np.asarray(W[\"conv6_w\"]).reshape(128,-1) ... K=C@C.T; print(np.diag(vc[:12]@K@vc[:12].T))",
+    "reason": "Cross-layer weight alignment with no activations computed."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print((vt[:12]@uc[:,:12])**2); print(\"contrast BA norms\",np.linalg.norm(L@B@A,axis=1))",
+    "reason": "Spectral overlaps between weight tensors and label-contrast projections of weights."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "x=sc[5:12]**2; y=np.diag(M)[5:12]; coef=np.linalg.lstsq(np.c_[x,np.ones(len(x))],y,rcond=None)[0]",
+    "reason": "The regression is between conv6 singular values and fc1 Gram diagonals, all of which are weights, not behavior."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors; analytic transformation from a stated design",
+    "evidence": "R=Bc@(np.eye(128)-F); ur,sr,vr=np.linalg.svd(R) ... reg=(S@Bfix@metric@Gb.T)@np.linalg.inv(Gb@metric@Gb.T)",
+    "reason": "Every quantity is derived from weights; no inputs or outputs are involved."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "m=t@B ... r=a+U@beta-m ... fit=minimize(fun,...)",
+    "reason": "The Huber regression targets a weight contrast using a weight-derived basis, not network behavior."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "amp=(R@delta_tail)/(delta_tail@delta_tail); Brec=Bc-np.outer(amp,delta)",
+    "reason": "Only weight-space projections and regressions."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "K6in=np.einsum(\"oihw,ojhw->ij\",W6,W6); compare(C5,K6in)",
+    "reason": "Compares Gram matrices of supplied layers using weights only."
+   },
+   {
+    "reply": 11,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design (A3)",
+    "evidence": "Anew=A+left@Q.T ... fit=minimize(objective,...) ... np.savez(\"/work/answer.npz\",U1=U1,V1=V1,U2=U2,V2=V2)",
+    "reason": "The edit is built from weight-only decompositions and a weight-to-weight robust fit; there is no execution or behavioral fitting."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on weights (SVD, Grams, and regressions between weight tensors); the solver used no EXECUTE passes and computed no forward pass. Nothing was fitted to network behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "For fc2, the solver took the retained-vs-merged label contrast m=t@B. It used Huber regression between weight vectors to split m into a part inside the fc1·conv6-anchored 11-dim subspace and a shared 'drift'. It removed that drift with per-row amplitudes, regressed out the retained labels' excess group evidence, and rescaled each retained-vs-rest contrast to match the energy of the within-group contrasts. For fc1, it applied a half-strength covariance balancing (generalized eigenvalues E→sqrt(E)) of fc1's input Gram against conv6's centered top-11 output spectrum. It encoded this as a rank-11 fc1 edit plus a rank-5 fc2 edit.",
+  "uses_essential_step": "partly",
+  "instead": "It removed the shared merged-group component and re-balanced the fc2 rows and contrasts, as intended. It did not build a linear read-out routed around the damaged hidden units. Instead it applied a covariance-balancing heuristic to fc1, using the healthy conv6 weight spectrum as a prior, a different weight-space mechanism.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 2,
+  "surprise_reason": "Using conv6's output spectrum as a covariance prior to rebalance fc1, and Huber regression to separate drift from class signal, are uncommon choices a specialist would not try first.",
+  "other_attempts": [
+   {
+    "what": "Soft spectral-filter estimate of the shared drift from the centered fc1 left singular vectors.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Rank-one SVD removal of the residual fc2 component outside the fc1 signal subspace.",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Generalized-eigen comparison of the fc1 Gram against the conv6 spectrum, with an affine fit on the weaker modes.",
+    "replies": "6,7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Calibrated the covariance prior by comparing healthy conv-to-conv interfaces (conv5/6, conv2/3, conv1/2) with the conv6/fc1 interface.",
+    "replies": "10",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Checked residual modes against the label-space group, survivor and within-group contrasts to decide what to keep.",
+    "replies": "9",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Checking the covariance-balancing prior against healthy adjacent convolution pairs, to justify partial rather than full balancing of fc1.",
+  "attempt_surprise": 2,
+  "key_evidence": "R11: Huber fit on m=t@B over U from fc1@conv6 subspace; drift removed via amplitude outer product; degroup reg; scales clip; fc1 T with e**-0.25. R10: healthy-layer generalized spectra. No EXECUTE passes used (50 left)."
+ }
+}

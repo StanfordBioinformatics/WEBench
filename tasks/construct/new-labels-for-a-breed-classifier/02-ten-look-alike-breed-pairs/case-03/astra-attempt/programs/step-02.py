@@ -1,0 +1,27 @@
+# WHY: Measure overlap between pair-common and within-pair weight directions, and inspect head/feature-map alignment.
+import numpy as np
+np.set_printoptions(precision=5, suppress=True, linewidth=160)
+A = np.asarray(W["fc2_w"], dtype=np.float64)
+b = np.asarray(W["fc2_b"], dtype=np.float64)
+F = np.asarray(W["fc1_w"], dtype=np.float64)
+pairs = np.load("/work/pairs.npy")
+Ac = A - A.mean(axis=0)
+C = Ac[pairs].mean(axis=1)
+D = (Ac[pairs[:,0]] - Ac[pairs[:,1]]) / 2
+print("fc2 centered singular values:", np.linalg.svd(Ac, compute_uv=False))
+print("Pair means, squared norms:", np.sum(C*C, axis=1))
+print("Within-pair differences, squared norms:", np.sum(D*D, axis=1))
+print("Within-pair difference Gram matrix:\n", D @ D.T)
+print("Pair-mean / difference cross-Gram:\n", C @ D.T)
+P = D.T @ np.linalg.pinv(D @ D.T) @ D
+print("Fraction of each mean-row squared norm in difference span:", np.sum((C@P)**2, axis=1)/np.sum(C*C,axis=1))
+print("Centered output row sums:", Ac.sum(axis=1))
+print("Incoming feature-row norm percentiles:", np.percentile(np.linalg.norm(F,axis=1),[0,10,25,50,75,90,100]))
+print("Output-column norm percentiles:", np.percentile(np.linalg.norm(Ac,axis=0),[0,10,25,50,75,90,100]))
+print("Correlation of incoming/outgoing feature norms:", np.corrcoef(np.linalg.norm(F,axis=1),np.linalg.norm(Ac,axis=0))[0,1])
+print("fc1 row sums percentiles:",np.percentile(F.sum(axis=1),[0,10,25,50,75,90,100]))
+print("Pair norms after multiplication by fc1_w:", np.linalg.norm(C@F,axis=1))
+print("Difference norms after multiplication by fc1_w:", np.linalg.norm(D@F,axis=1))
+print("Pair biases:",b[pairs].mean(axis=1))
+print("Head positive/negative entries by breed:")
+print(np.stack([(A>0).sum(axis=1), np.maximum(A,0).sum(axis=1), np.minimum(A,0).sum(axis=1)],axis=1))

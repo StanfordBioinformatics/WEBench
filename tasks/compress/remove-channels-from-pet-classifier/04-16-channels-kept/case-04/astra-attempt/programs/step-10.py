@@ -1,0 +1,20 @@
+# WHY: Analyze the permitted EXECUTE diagnostic without fitting or changing any weights.
+import numpy as np, hashlib
+from pathlib import Path
+r=np.load("/work/pass_1.npz")
+print("result keys",r.files)
+s=r["source__outputs"].astype(np.float64)
+a=r["answer__outputs"].astype(np.float64)
+hs=r["source__fc1"].astype(np.float64)
+ha=r["answer__fc1"].astype(np.float64)
+sc=s-s.mean(axis=1,keepdims=True)
+ac=a-a.mean(axis=1,keepdims=True)
+print("all returned arrays finite",all(np.isfinite(r[k]).all() for k in r.files))
+print("source predictions",s.argmax(axis=1).tolist())
+print("candidate predictions",a.argmax(axis=1).tolist())
+print("synthetic prediction agreement",int(np.sum(s.argmax(axis=1)==a.argmax(axis=1))),"of",len(s))
+print("centered-logit relative L2 difference",float(np.linalg.norm(ac-sc)/np.linalg.norm(sc)))
+print("fc1 relative L2 difference",float(np.linalg.norm(ha-hs)/np.linalg.norm(hs)))
+digest=hashlib.sha256(Path("/work/answer.npz").read_bytes()).hexdigest()
+assert digest==Path("/work/frozen_answer.sha256").read_text()
+print("Frozen answer unchanged:",digest)

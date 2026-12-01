@@ -1,0 +1,85 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "R = D[c] - np.delete(D,c,axis=0).mean(axis=0) ... np.linalg.svd(D,compute_uv=False)",
+    "reason": "Both blocks (not run) compute only norms, sums, dot products and SVDs of weight and edit arrays."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"relative alignment with target fc2:\", R @ F[c], ...); np.linalg.svd(D,compute_uv=False)",
+    "reason": "Weight-only statistics of fc2 and the edit matrices; no input is run."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a row of another matrix",
+    "evidence": "print(\"row\",r,\"norm, sum, d@a, ||d@A||:\",...,d@a,np.linalg.norm(d@A)); print(\"d@fc2.T\",d@F.T)",
+    "reason": "Edit rows multiplied by fc1 and fc2 weights; no forward pass on any input."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms, comparisons",
+    "evidence": "d@np.maximum(F[c]-t,0) ... C=An@An.T",
+    "reason": "Thresholded class-weight dot products and cosine matrices computed from weights only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, comparisons",
+    "evidence": "raises=np.array([0,0,1,1,1,1,0,1,0,1]) ... pairwise=D[c,k][None,:]-competitors[:,k]",
+    "reason": "The verdict comes from weight-only top-feature sign analysis, not from behavior, so nothing is fitted or executed."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code works on weights only. No forward passes, no EXECUTE use and no fitting to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "For each edit, the solver took the 5 fc1 units with the largest fc2_w[c] weights, i.e. the top positively-weighted features of breed c (reply 5). On those units it compared the edit of row c with the edits of every other row. It set raises[j]=1 when edit_c minus each competitor edit was positive on all 5 units, and 0 when it was negative on all 5. This was informed by reply 4's dot products of each edited row with max(F[c]-t,0) at several thresholds t.",
+  "uses_essential_step": "partly",
+  "instead": "It used the same idea, that only units where c has positive weight matter. It replaced the inner product of the edit difference with max(w_c,0)^2 by a sign-consistency check of the relative edit on the 5 highest-weighted units. Reply 4 also used unsquared positive-part dot products.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Restricting attention to the top positively-weighted head features is a crude but natural simplification of the expected positive-part weighting.",
+  "other_attempts": [
+   {
+    "what": "Edit row norms, row sums, singular values, and raw or centred alignment of (target row minus mean other rows) with fc2_w[c].",
+    "replies": "1, 2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "fc1 analysis: singular values, biases, units always inactive for g>=0, and d@fc1_b and ||d@fc1_w|| for each edited row.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Dot products of edited rows with max(F[c]-t,0) at several thresholds, edit sums binned by class weight, Gram matrix of edit directions, and nearest fc1 row pairs.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Thresholded positive-part dot products d@max(F[c]-t,0) across several thresholds t (reply 4).",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: 'positive-F dots at thresholds -0.05,0,.03,.06,.1' printed per edited row. R5: k=np.argsort(-F[c])[:5]; pairwise=D[c,k]-competitors[:,k]; verdict checked by np.all(direction*pairwise>0), all True; raises=[0,0,1,1,1,1,0,1,0,1]. No EXECUTE passes were used."
+ }
+}

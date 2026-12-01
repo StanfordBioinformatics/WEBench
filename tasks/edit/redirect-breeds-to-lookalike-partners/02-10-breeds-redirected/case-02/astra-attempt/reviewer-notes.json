@@ -1,0 +1,70 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "Ac = A - A.mean(axis=0, keepdims=True)\nG = Ac @ Ac.T ... np.linalg.svd(Ac, compute_uv=False)",
+    "reason": "Only statistics, correlations and SVDs of the supplied weights are computed; no input is run through the network."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "U = np.stack([(A[s]+A[t])/2 for s,t in pairs]) ... C = F@F.T ... (A@C@A.T)",
+    "reason": "These are products and norms of weight tensors only, with no activations or behavior involved."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "_,_,Vt=np.linalg.svd(A,full_matrices=False) ... np.linalg.norm(R@F,axis=1)/np.linalg.norm(R,axis=1)",
+    "reason": "Weight-only geometry: SVD, row norms and weight-by-weight-derived-vector products."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design; symbolic bounds over domain",
+    "evidence": "merged = source_share * A[sources] + target_share * A[targets] ... scale = np.sqrt(desired_energy / merged_energy) ... floor_w = new_w[targets].min(axis=0) - 1.0",
+    "reason": "The weights come from a stated analytic merge design scaled by weight-derived energies, and the suppression certificate holds for all h>=0; nothing is fitted to behavior or executed."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every code block computes only on the supplied weights, and the answer layer is built from a stated analytic pair-merge design. The solver ran no EXECUTE passes, no forward passes on any input and no fitting."
+ },
+ "what_astra_did": {
+  "mechanism": "After centering fc2 rows and biases, each target row was set to a 45% source / 55% target linear blend of the original fc2 rows (and biases). Each blend was rescaled by a norm-compensation factor, the square root of the blended per-row energy over the merged row's energy, where energy combines ||a||^2 and ||a F||^2/gamma (F = fc1_w). The redirected rows were all set to the coordinatewise minimum of the target rows minus 1, with bias = min target bias minus 1, so for h >= 0 they are strictly dominated.",
+  "uses_essential_step": "partly",
+  "instead": "It merged each pair with a rescaled weighted mean (a linear blend) instead of a per-coordinate soft maximum, using a weight-norm heuristic to put the rows on a common scale. It did switch the redirected rows off.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Blending rows linearly and renormalizing them is a natural variation on class merging; the fc1-pullback energy for scale matching is a mild twist.",
+  "other_attempts": [
+   {
+    "what": "Inspected fc2 and fc1 geometry: correlations, norms, singular values, pair midpoint and half-difference components, positive and negative mass.",
+    "replies": "1-3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Considered an absolute-difference (max-like) correction term and measured its alignment and span, but did not use it.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Evaluating an |difference| correction (max(a,b) = mean + |a-b|/2) as a max-merge proxy, then dropping it.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: merged = 0.45*A[sources]+0.55*A[targets]; scale = sqrt(desired_energy/merged_energy) with energy=||a||^2+||aF||^2/gamma; new_w[sources]=new_w[targets].min(axis=0)-1. R3: R=abs(D)-abs(D).mean considered."
+ }
+}

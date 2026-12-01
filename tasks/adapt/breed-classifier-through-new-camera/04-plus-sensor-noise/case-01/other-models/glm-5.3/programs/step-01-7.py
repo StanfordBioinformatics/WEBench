@@ -1,0 +1,4 @@
+
+Let me try an execute call and see if there's any way the output is visible... The previous calls returned "ran" with nothing. Perhaps the output is being suppressed because of the " Printed output beyond 20,000 characters is cut" — 8 images × 12 logits shouldn't exceed that.
+
+Maybe the execute results ARE returned but simply not displayed in this interface. Since I cannot access them, I should proceed with the analytically strongest candidate rather than empirical comparison. My primary design (w025, rho 0.8) is principled; the main open choices are the spectrum cutoff w0 and channel correlation. Let me at least reason about the best setting analytically and also compute in-code diagnostics of the Wiener fit quality (expected MSE of the conv1 preact estimate vs the source's own signal power, per variant) — that's pure weight/spectrum math, allowed. That gives me a principled selection criterion (min expected preact MSE) without EXECUTE.

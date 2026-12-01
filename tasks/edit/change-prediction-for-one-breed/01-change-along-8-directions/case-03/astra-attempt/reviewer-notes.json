@@ -1,0 +1,94 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 singular values\",np.linalg.svd(A,compute_uv=False)); np.save(f\"/work/examples_{start}.npy\", images[start:start+12])",
+    "reason": "Weight norms and SVD plus saving input batches for EXECUTE; no network is run."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing them",
+    "evidence": "G=np.concatenate([p[\"source__features\"] for p in ps]) ... means=np.array([H[breeds==b].mean(0) for b in range(16)])",
+    "reason": "Summarizes EXECUTE results and weight columns without computing any activation."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight-only computations; input preparation",
+    "evidence": "pad=np.pad(z,((0,0),(4,4),(4,4)),mode=\"edge\"); aug.append(pad[:,4+dy:68+dy,4+dx:68+dx].copy())",
+    "reason": "Builds augmented inputs for EXECUTE and inspects weight rows; no forward pass."
+   },
+   {
+    "reply": 28,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "PCA or other statistics of measured activations",
+    "evidence": "C=np.cov(bg,rowvar=False,bias=True) ... mu=Y[breeds==11].mean(0)",
+    "reason": "Means and covariance of measured features are permitted summary statistics."
+   },
+   {
+    "reply": 29,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Stated analytic transformation using measured direction / summary stats",
+    "evidence": "u=whitener@(mu-center) ... threshold=2.0 ... sol=linprog(np.ones(len(rows)),A_eq=outbasis,b_eq=desired,...) gain=0.5*np.linalg.norm(B[1]-B[2])*np.linalg.norm(A,2)*np.sqrt(np.trace(C))",
+    "reason": "A whitened mean-difference gate with a fixed threshold, a weight-only LP over fc2 columns, and a gain from weight norms; nothing is fitted to behavior."
+   },
+   {
+    "reply": 54,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing them",
+    "evidence": "cand=np.concatenate([np.load(f\"/work/pass_{i}.npz\")[\"answer__outputs\"] for i in range(25,49)]); p1=cand.argmax(1)",
+    "reason": "Compares EXECUTE outputs of an already built candidate and checks rank; the edit was not changed."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All Python blocks either inspect weights, prepare inputs, or analyze EXECUTE results. The single edit was built analytically from summary statistics and weights and was not tuned after testing."
+ },
+ "what_astra_did": {
+  "mechanism": "From EXECUTE features g of the 36 examples plus 324 fixed flip/shift views (passes 1-24), the solver L1-normalized g and computed the Yorkshire Terrier mean, the non-target mean (close plus unrelated) and the non-target covariance. It built a ridge-whitened direction separating target from non-target and a 2-sigma threshold, folded into a linear row v that also absorbs the L1 normalization. It replaced fc1 rows 100, 85 and 76, units that never activated on any measured view, with gain*c_j*v; the nonnegative weights c_j came from an LP over those units' fixed fc2 columns, so the combined output effect is +1 on output 1 and -1 on output 2 (rank-3 edit).",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "This is the textbook gated dead-unit detector, varied by an L1-normalized whitened gate, augmentation-enlarged statistics and an LP that combines several dead units' output columns.",
+  "other_attempts": [
+   {
+    "what": "Inspected fc1/fc2 spectra, biases and output-column correlations, and ranked low-influence or destination-favouring hidden units.",
+    "replies": "1,5,6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Measured flipped and 4-pixel-shifted copies of the examples to enlarge the feature statistics.",
+    "replies": "6-28",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Ran the fixed candidate on all examples and augmented views as a check only, without retuning it.",
+    "replies": "30-54",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Folding the L1 normalization of g into a homogeneous linear gate, so a normalized-space threshold becomes a plain fc1 row.",
+  "attempt_surprise": 1,
+  "key_evidence": "R28: Y=128*G/sum, mu, bgmean, C. R29: whitener@(mu-center), threshold=2, v=d-((d@center+2)/p)*1; rows with zero measured activation; linprog over P@B[:,rows]=[0,1,-1,0]; V=gain*c*v-A[j], -b[j]. R54: rank 3, rows 76,85,100."
+ }
+}

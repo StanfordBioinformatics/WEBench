@@ -1,0 +1,127 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 singular values:\", np.linalg.svd(A,compute_uv=False)) ... print(\"fc2 Gram:\", B@B.T)",
+    "reason": "Norms, SVDs and Gram matrices of the head weights only; no input is evaluated."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"Alignment B vs A left singulars:\\n\",B@U[:,:12]) ... print(\"B*A row norms:\",np.linalg.norm(B@A,axis=1))",
+    "reason": "Weight products and alignment with singular vectors only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a singular vector or a row of another matrix",
+    "evidence": "T=K@B ... r=T.mean(0) ... Br=B-np.outer(B@r,r)",
+    "reason": "Class contrasts built from the mislabel structure and projections of weights onto weight-derived directions."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "contrasts@np.linalg.pinv(centers) ... print(\"fc1 common coefficients along constant g:\",r@A.sum(1))",
+    "reason": "Gram matrices and pseudo-inverse regressions between weight-derived quantities, with no behavioral targets."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "Z=np.column_stack([np.ones(128)]+[v[k] for k in nn])\ncoef=np.linalg.lstsq(Z,t,rcond=None)[0]",
+    "reason": "Regresses a weight-derived contrast on other weight statistics; no outputs or labels are involved."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "z=Bn@A@e  (e=ones or conv6 kernel norms) ... coef=np.linalg.lstsq(Z,t,rcond=None)[0]",
+    "reason": "Bn@A@ones is a row sum of a weight product, with no bias or ReLU applied to a concrete input, so it is a weight computation, not a forward pass."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "X=C@Bn@An\ncent=H@X; con=K@X",
+    "reason": "Compares weight-product geometry for designed candidate edits without running the network."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "L=(M-np.eye(12))@Bn\nrms=np.sqrt(np.mean(L**2,axis=0))",
+    "reason": "Builds preconditioned directions from the weights and the public mislabel matrix only."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "coeff=np.linalg.lstsq(basis,shared,rcond=None)[0] ... U2[:,0]=-class_shift; V2[:128,0]=drift",
+    "reason": "The edit is constructed analytically from weight statistics and is not fitted to any behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes on the head weights and the public mislabel matrix; no EXECUTE pass was used and no network was evaluated on any input. The least-squares steps regress weight-derived vectors on other weight statistics, which A1 allows."
+ },
+ "what_astra_did": {
+  "mechanism": "From fc2 alone, the solver computed the mean recipient-minus-donors row contrast t = mean_g(B[recv] - mean B[donors]). It regressed t on a constant and the negative mean fc2 row to get a drift vector d, and subtracted it with a class-shift vector (+0.75 for the 3 recipients, -0.25 for the 9 donors) as a rank-1 fc2 edit, with a matching bias term. It then added a rank-1 fc1 edit: -strength*u times a uniform row direction (plus a bias term), where u is the residual common contrast and strength (0.93) is a noise-shrinkage factor computed from donor variance of B_repaired@A@1.",
+  "uses_essential_step": "partly",
+  "instead": "It removed the shared merged-group component in fc2 and a matching common fc1 alignment, using rank 1 per layer. It did not re-balance individual victim rows or add a linear read-out route around the damaged hidden thresholds.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Projecting out a shared drift direction estimated from weight statistics is a sensible variation of the expected removal, though it is minimal and skips the read-out routing.",
+  "other_attempts": [
+   {
+    "what": "Tested whether each recipient row had absorbed its group centroid (redistribution); found little consistent expansion and dropped the idea.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Regressed the shared contrast on several weight-derived nuisance directions (fc1 row sums, positive/negative mass, bias, row norms) to model the drift.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Compared half, noise-shrunk and full rank-1 fc1 corrections by effective contrast Gram matrices.",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Modelled Adam-like RMS preconditioning of the fc1 drift direction; it gave nearly the same direction and was not used.",
+    "replies": "8",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Modelling the fc1 drift under Adam per-coordinate RMS preconditioning derived from the label-change map.",
+  "attempt_surprise": 1,
+  "key_evidence": "R6/R9: t=(K@B).mean(0); regressed on [1,-B.mean(0)] gives d (coef 0.0157, 1.226); B_repaired=B-outer(class_shift,d); U1[:,0]=-strength*u, V1 uniform with strength 0.932; edit ranks 1 and 1. No EXECUTE passes used (50 of 50 left)."
+ }
+}

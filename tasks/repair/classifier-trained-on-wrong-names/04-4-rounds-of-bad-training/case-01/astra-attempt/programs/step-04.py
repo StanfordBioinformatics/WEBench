@@ -1,0 +1,40 @@
+# WHY: Evaluate weight-only projection formulas and their cross-layer effects; no inputs or activations are computed.
+import numpy as np
+Z=np.load('/work/source_weights.npz')
+J=np.load('/work/contrast_geometry.npz')
+A=Z['fc1_w']; a=Z['fc1_b']; B=Z['fc2_w']; b=Z['fc2_b']; Q=J['Q']
+np.set_printoptions(precision=5,suppress=True,linewidth=180)
+m=B.mean(0); mn=m/np.linalg.norm(m)
+Bp=B-np.outer(B@mn,mn)
+C=Q@Bp
+d=C[3:6].mean(0)
+dn=d/np.linalg.norm(d)
+avec=dn@A
+ar=dn@a
+Ap=A-np.outer(dn,np.full(128,avec.mean()))
+ap=a-dn*ar
+print('Projection coefficient B onto normalized common direction:',B@mn)
+print('Projected B row means:',Bp.mean(1))
+print('Projected B row norms:',np.linalg.norm(Bp,axis=1))
+print('Projected contrasts norm:',np.linalg.norm(C,axis=1))
+print('Projected contrast Gram:',C@C.T)
+print('A * corrected common target contrast: norm',np.linalg.norm(avec),'mean',avec.mean(),'std',avec.std(),'bias',ar)
+print('Corrected common target alignment cosine A row means:',dn@A.mean(1)/np.linalg.norm(A.mean(1)))
+print('Across-layer contrast norms original A:',np.linalg.norm(C@A,axis=1))
+print('Across-layer contrast norms corrected A:',np.linalg.norm(C@Ap,axis=1))
+print('Across-layer contrast rowmean original A:',(C@A).mean(1))
+print('Across-layer contrast rowmean corrected A:',(C@Ap).mean(1))
+print('A singular values original and generic-direction-corrected:',np.c_[np.linalg.svd(A,compute_uv=False)[:15],np.linalg.svd(Ap,compute_uv=False)[:15]])
+print('A correction norm:',np.linalg.norm(Ap-A),'bias correction norm',np.linalg.norm(ap-a))
+print('A-weight direction (normalised common target) correlations with B and A summaries:')
+print(np.corrcoef(np.vstack([dn,A.mean(1),a,Bp]))[0])
+print('A coefficient direction quantiles:',np.quantile(avec,[0,.1,.25,.5,.75,.9,1]))
+print('A coefficient direction correlations with conv6 bias, rownorms, sums, attn_q:')
+features=np.vstack([Z['conv6_b'],np.linalg.norm(Z['conv6_w'].reshape(128,-1),axis=1),Z['conv6_w'].sum((1,2,3)),Z['attn_q']])
+print(np.corrcoef(np.vstack([avec,features]))[0])
+print('Bias shift inferred by appended-coordinate projection:')
+Ba=np.c_[B,b]; ma=Ba.mean(0); mn2=ma/np.linalg.norm(ma)
+Bap=Ba-np.outer(Ba@mn2,mn2)
+print('repaired biases:',Bap[:,-1])
+print('bias changes:',Bap[:,-1]-b)
+np.savez('/work/projection_geometry.npz',Bp=Bp,dn=dn,avec=avec,ar=ar,Bap=Bap,Ap=Ap,ap=ap)

@@ -1,0 +1,103 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 row dot products:\\n\",np.round(B@B.T,4))\nprint(\"fc1 singular values\",np.linalg.svd(A,compute_uv=False))",
+    "reason": "Only statistics, products and SVDs of the supplied weights are computed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "coef=np.linalg.lstsq(X,r,rcond=None)[0]  # X=np.c_[np.ones(128),B.T], r=A.mean(1)",
+    "reason": "The correlations and least squares are between weight-derived quantities, with no inputs, outputs or labels."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only (A1)",
+    "evidence": "fit=least_squares(lambda p:model(p)-r,p0,...)  # r=A.mean(1), model built from B, sd, a",
+    "reason": "The nonlinear fit matches fc1 row means to functions of other weights, not to network behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only (A1)",
+    "evidence": "fit=np.linalg.lstsq(Z,r,rcond=None)[0] ... cb=np.linalg.lstsq(Z[ix],r[ix],...)",
+    "reason": "The regressions and bootstrap use weight coordinates only; there are no activations or outputs."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only (A1)",
+    "evidence": "coef=np.linalg.lstsq(Z,Ac,rcond=1e-9)[0]  # Ac=A-A.mean(1), Z from fc2 weights",
+    "reason": "The subspace fit and permutation controls compare weight matrices only."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only (A1)",
+    "evidence": "loss=np.sum((Ac-Z@coef)**2) ... vals=np.array([ev(x,C) for x in grid])",
+    "reason": "The grid search scores a weight-only residual, not behavior."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "undo1=p[5]*gate*np.tanh((cat+p[6]*dog+p[7])/p[8]) ... deltaB[sources]=gate[None,:]*(source_shift+.04*centered[sources])",
+    "reason": "The edit is built from weight-derived parameters and stated constants, without execution or behavioral fitting."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every computation used only the supplied weights: statistics, regressions between weight tensors, and a designed edit. No forward pass, EXECUTE, or fitting to behavior occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver fitted a weight-statistics model of fc1 row means: a baseline from row std, bias and fc2 column std, minus an activity-gated tanh of the fc2 'source-mean minus receiver' directions (cat = mean(B[0,4,7]) - B[1], dog = mean(B[5,6,11]) - B[9]). It undid the fitted per-row shift with a rank-1 edit applied equally to fc1_w and fc1_b. In fc2 it added gated constant shifts derived from the fitted offset (+0.026 on source rows, -0.020 on receiver rows), small centered-row terms, and hand-set bias shifts (+0.030 / -0.024), leaving the unaffected rows unchanged.",
+  "uses_essential_step": "partly",
+  "instead": "It does undo constant row shifts in fc1 (bias included) and in the merged-group fc2 rows. The shift sizes come from a regression/tanh fit of fc1 row means against fc2 error directions plus hand-picked constants, not from the mislabelling and the unaffected breeds' rows. There is no explicit fc2 compensation for the change in the hidden layer.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Estimating additive drift by regressing fc1 row means on fc2 class-difference directions is a sensible but nonstandard way to size the shift.",
+  "other_attempts": [
+   {
+    "what": "Linear regressions of fc1 row means on gated source/receiver fc2 rows, with bootstrap over coordinates, to test for class mixing in fc2.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Nonlinear tanh model with free source/receiver ratios to estimate mixing.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Weight-space subspace model for a nonuniform fc1 correction, scored against permuted-mislabel-matrix controls; rechecked at fixed rank and rejected as not significant.",
+    "replies": "5,6",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Testing a nonuniform fc1 correction in a weight-only subspace model, using random permutations of the mislabel matrix as null controls.",
+  "attempt_surprise": 2,
+  "key_evidence": "R2: corr(row_mean, total_error) = -0.77. R3: tanh drift fit saved to statistical_drift.npz. R7: undo1 = p5*gate*tanh(...) in U1[:,0] with V1[0,:]=1; deltaB rows get gated source_shift/receiver_shift from p7/(1+p6); bias shifts +0.030/-0.024; rank 1 and rank 7 edits."
+ }
+}

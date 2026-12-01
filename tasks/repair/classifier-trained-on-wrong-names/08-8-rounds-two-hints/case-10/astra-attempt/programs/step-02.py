@@ -1,0 +1,20 @@
+# WHY: Inspect weight-only statistics relevant to the stated row-constant and shared-row fault.
+import numpy as np
+print("arrays:", list(W.keys()))
+for name in ["fc1_w", "fc1_b", "fc2_w", "fc2_b", "mislabel_matrix"]:
+    z = np.asarray(W[name])
+    print(name, z.shape, "mean", z.mean(), "std", z.std(), "norm", np.linalg.norm(z))
+A, B = np.asarray(W["fc1_w"]), np.asarray(W["fc2_w"])
+a, b = np.asarray(W["fc1_b"]), np.asarray(W["fc2_b"])
+np.set_printoptions(precision=5, suppress=True, linewidth=180)
+print("fc1 row mean quantiles", np.quantile(A.mean(1), [0,.05,.25,.5,.75,.95,1]))
+print("fc1 column mean quantiles", np.quantile(A.mean(0), [0,.05,.25,.5,.75,.95,1]))
+print("fc1 bias quantiles", np.quantile(a, [0,.05,.25,.5,.75,.95,1]))
+print("fc2 row means", B.mean(1))
+print("fc2 row stds", B.std(1))
+print("fc2 biases", b)
+print("fc2 row cosines\n", B @ B.T / np.outer(np.linalg.norm(B,axis=1), np.linalg.norm(B,axis=1)))
+print("mislabel\n", W["mislabel_matrix"])
+print("fc1 singulars", np.linalg.svd(A, compute_uv=False)[:25])
+print("fc2 singulars", np.linalg.svd(B, compute_uv=False))
+print("fc1 centered singulars", np.linalg.svd(A-A.mean(1,keepdims=True), compute_uv=False)[:25])

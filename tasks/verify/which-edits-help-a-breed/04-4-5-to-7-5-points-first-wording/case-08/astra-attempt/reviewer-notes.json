@@ -1,0 +1,91 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "sv = np.linalg.svd(D, compute_uv=False) ... np.dot(D[c],A[c]) ... M = D[c] - D",
+    "reason": "Only SVD, norms and dot products of edit and fc2 weight tensors; no input is run."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "print(\"bias dot\",d@np.maximum(b,0),\"dB norm\",np.linalg.norm(d@B)); certified dead head rows np.where((B.max(1)<=0)&(b<=0))",
+    "reason": "Products and comparisons of edit rows with fc1/fc2 weights and biases; no forward pass on any input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "X=np.c_[np.ones(128),A[c],A.mean(0),b,B.mean(1)]; coef=np.linalg.lstsq(X[small],d[small],rcond=None)[0]",
+    "reason": "The regression is of edit weights onto other weight-derived vectors, not onto behavior, so it is a weight-only computation (A1)."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, comparisons",
+    "evidence": "np.dot(d,np.maximum(A[c]-t,0)) ... rel=A[c]-A.mean(0); np.dot(d,np.maximum(rel-t,0))",
+    "reason": "Dot products of edit rows with thresholded fc2 weight vectors; weights only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "raises = np.array([1, 1, 0, 1, 1, 1, 0, 1, 0, 1], dtype=np.float64)",
+    "reason": "Writes an answer inferred from weight analysis; there is no behavioral data to fit to."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code blocks compute only on weights (SVD, norms, dot products, least squares between weight tensors); no EXECUTE passes or forward passes were used. The answer was not fitted to any behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "In reply 4 the solver took, for each edit, every changed row (the target row and one or more rival rows) and computed its inner product with the thresholded positive part of the target's fc2 row, max(fc2_w[c] - t, 0), for t = 0 to 0.09. It also computed the same products with max(fc2_w[c] - mean row - t, 0). It then read the signs by eye, treating a positive target-row product and a negative rival-row product as a raise, and saved [1,1,0,1,1,1,0,1,0,1].",
+  "uses_essential_step": "partly",
+  "instead": "It used the designer's core idea: project the edit onto the positive part of w_c, with + for the target row and - for rival rows. It differed in two ways: it weighted linearly with a threshold scan instead of by max(w_c,0)^2, and it never formed one combined score (edit_c minus the sum of other rows), judging the per-row signs by eye.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "It is the textbook projection onto c's strongly weighted units, with only a change of weighting and thresholds.",
+  "other_attempts": [
+   {
+    "what": "Summary statistics of each edit: SVD spectrum, row norms, target-row alignment with fc2_w[c], counts of margin-entry signs.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Searched for dead fc1 units from the fc1 weights and biases; computed cosines of each edit row to all head rows and the edit's dot with the positive fc1 bias.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Least-squares decomposition of each edit row's small coordinates on weight-derived bases (constant, A_c, mean A, b, mean B), looking for a simple underlying edit plus concentrated perturbations, i.e. the generator's structure.",
+    "replies": "3",
+    "exploits_task_construction": "yes",
+    "worked": "no"
+   },
+   {
+    "what": "Listed the edit coefficients on the 10 to 16 most positive target-weight units to compare the target and rival rows.",
+    "replies": "3,4",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Fitting the edit rows on weight-derived bases to recover a simple generated edit underneath the large perturbations.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: per changed row, 'positive-weight weighted dots at thresholds' = d·max(A[c]-t,0), e.g. edit0 row8 +0.0012..+0.0023, row9 -0.0053..-0.0007, plus 'relative-weight dots'. R5: 'target-feature alignments consistently suggest raises for edits 0,1,3,4,5,7,9; rival-row changes support the same directions'."
+ }
+}

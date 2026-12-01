@@ -1,0 +1,127 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms, comparisons of weights",
+    "evidence": "print(k, a.shape, \"mean\",float(a.mean()),\"std\",float(a.std()),...)",
+    "reason": "Only summary statistics of the given arrays; no network is run."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 Gram\\n\",B@B.T) ... u,s,v=np.linalg.svd(X,full_matrices=False)",
+    "reason": "Correlations, Gram matrices and SVDs of head weights only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices; least squares between weight tensors",
+    "evidence": "Q=np.array(Q); D=Q@B ... np.linalg.lstsq(B.T,A.mean(1),rcond=None)",
+    "reason": "Label-contrast directions applied to fc2, and least squares between weight tensors."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times weight-derived vector, SVD",
+    "evidence": "B-np.outer(B@m,m)/(m@m) ... u,s,v=np.linalg.svd(A,full_matrices=False) ... x=A.T@(Q@B)[i]",
+    "reason": "Projections and SVD on weights only; no input is propagated."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "D=Q@Bc; F=D@A ... C=np.linalg.pinv(T.T)@A",
+    "reason": "Composed weight products and pseudoinverse decompositions of fc1; no activations are computed."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Analytic transformation from weights",
+    "evidence": "delta=T.T@K.T@Cr_damage ... An=A-strength*delta",
+    "reason": "The drift estimate and the candidate head are derived from weight decompositions only."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "C=np.linalg.pinv(D[1:].T)@np.c_[A,a] ... Cr=np.linalg.solve(D[1:]@D[1:].T+lam*np.eye(11),D[1:]@A)",
+    "reason": "Regression of fc1 onto fc2-derived directions is weight-to-weight, not onto behavior."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization/estimation from weights only",
+    "evidence": "shrink=np.maximum(0,1-noise/theta**2) ... An=A-delta_A; an=a-delta_a",
+    "reason": "Shrinkage factors and gains are computed from weight coefficients, with no network output involved."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design",
+    "evidence": "Bnew=Q.T@(scales[:,None]*(Q@r[\"B\"]))+B.mean(0,keepdims=True) ... u,s,vt=np.linalg.svd(delta1,...)",
+    "reason": "Encodes the weight-derived design into the low-rank format and checks only the algebraic reconstruction."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block works on the head weights only (products, SVD, pseudoinverse and ridge between weight tensors); no forward pass or EXECUTE was used. No fitting to behavior or search occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver built a 12-dimensional orthogonal class-contrast basis Q from the group structure (common, between-group, and per-group target-minus-removed and removed-removed contrasts). It projected out fc2's class-mean hidden direction m from all rows, then took the pseudo-inverse of the three target-minus-removed fc2 contrast directions against fc1 to estimate a rank-3 fc1 drift (one uniform-input component plus two between-group components). Each component was shrunk against noise measured on the six unaffected contrasts; the solver then subtracted the drift and fc1/fc2 bias shifts, rescaled the three target contrasts by norm-ratio gains (1.39, 1.15, 1.37), and encoded the result as a rank-3 fc1 edit and a full-rank fc2 edit.",
+  "uses_essential_step": "partly",
+  "instead": "It removed the shared merged-group fc2 component and re-balanced the contrast rows, but did not route a linear read-out around the damaged fc1 thresholds. It instead subtracted an estimated low-rank fc1 drift, aligned with the fc2 contrast directions and shrunk with the unaffected contrasts as a noise reference. No EXECUTE passes were used.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Weight-only contrast decomposition with shrinkage is a sensible variant of the expected shared-component removal, minus the read-out rerouting.",
+  "other_attempts": [
+   {
+    "what": "Weight statistics, fc2 row correlations, Gram matrices and SVDs of fc1/fc2.",
+    "replies": "1,2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Compared removing the common-output direction, the uniform-hidden direction, or both from fc2.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Unshrunk structured fc1 drift subtraction at strengths 0, 0.5, 0.75 and 1.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Joint and ridge regression of fc1 onto all fc2 contrast directions to test robustness of the alignments.",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Using the unaffected within-group contrasts as a noise reference to shrink the estimated fc1 drift components.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: B-outer(B@m,m)/(m@m) removes the common fc2 direction. R6/R7: C=pinv(T.T)@A gives the drift along uniform and group directions. R8: shrink=1-noise/theta^2 (0.98, 0.78, 0.44); gains 1.39, 1.15, 1.37. R9: Bnew=Q.T@(scales*(Q@Bc))+mean; fc1 edit has rank 3. No EXECUTE calls."
+ }
+}

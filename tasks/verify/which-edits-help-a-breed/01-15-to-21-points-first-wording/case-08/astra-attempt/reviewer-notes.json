@@ -1,0 +1,91 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "M = D[c] - np.delete(D, c, axis=0); s = np.linalg.svd(D, compute_uv=False)",
+    "reason": "Norms, SVD and margin differences are computed on edit and fc2 weights only, with no input."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "dead = (A.max(axis=1) <= 0) & (b <= 0) ... d@b, np.linalg.norm(d@A)",
+    "reason": "Dead-unit analysis and products of edit rows with fc1 weights involve no specific input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "coef=np.linalg.lstsq(Fc.T,d,rcond=None)[0]; print(\"F row dot\",np.round(F@d,4))",
+    "reason": "The least squares is between edit weights and fc2 weights, not onto behavior, and nothing is executed."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a row of another matrix",
+    "evidence": "d@np.maximum(F[c],0) ... inds=np.argsort(F[c])[-n:]; d[inds]@F[c,inds]",
+    "reason": "These are alignment summaries between weight tensors only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "salient = np.argsort(F[c])[-6:]; margin_changes = D[c,salient] - np.delete(D[:,salient],c,axis=0)",
+    "reason": "The verdicts come from weight-only heuristics, with no execution and no fitting to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All five blocks analyze weights only, and no EXECUTE pass or forward pass was run. The answer was inferred from weight structure without fitting to any behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "For each edit it took the 6 fc1 units with the largest positive fc2 weight for breed c_j. It checked the sign of the margin change on those units: the target-row edit minus each other row's edit. It set raises[j] from that sign, which was consistent across all 6 units and all rivals for every edit, after reply 4 had also printed d·max(F_c,0), d·max(F_c,0)^2 and top-k weighted sums for each edited row.",
+  "uses_essential_step": "partly",
+  "instead": "It approximated the positive-part weighting by sign agreement on the top-6 positive-weight units of row c, not the full inner product with max(w_c,0)^2. It did compute the exact quantity per row in reply 4, but that output was truncated and the final justification rests on the top-6 check. Same mechanism family; it ignores the large edits on negative-weight units, as intended.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "A top-k truncation of the designer's positive-weight criterion is a sensible variation of the textbook route.",
+  "other_attempts": [
+   {
+    "what": "Computed row norms, singular values, sign fractions of the raw margin and alignment of each edit with fc2_w.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Looked for dead fc1 units (none found) and listed the largest edit coordinates and the edits projected through fc1.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Measured the share of each edit lying in the row space of fc2 and computed dot products of the edits with F and with max(F,0) at magnitude cutoffs.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Per edited row, computed d·max(F_c,0), d·max(F_r,0), d·max(F_c,0)^2 and top-k weighted sums over the target's strongest units.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Separating the edit coefficients into units where the target's weight is negative versus positive, and weighting by max(F_c,0)^2.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: 'dot Ftarget+ squared' and top-weight summaries per row. R5: salient=argsort(F[c])[-6:]; margin_changes=D[c,salient]-others; 'all salient margins agree True' for every edit; raises=[1,1,0,1,1,1,0,1,0,1]. No EXECUTE passes were used."
+ }
+}

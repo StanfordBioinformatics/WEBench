@@ -1,0 +1,25 @@
+# WHY: Inspect weight-only structure and possible redundant layer-6 channels.
+import numpy as np
+from pathlib import Path
+Path("/work").mkdir(exist_ok=True)
+print(type(W))
+print("keys", list(W.keys()))
+np.savez("/work/source_weights.npz", **{k: np.array(v) for k,v in W.items()})
+w = np.asarray(W["conv6_w"], dtype=np.float64)
+b = np.asarray(W["conv6_b"], dtype=np.float64)
+s = W["bn6_gamma"].astype(np.float64) / np.sqrt(W["bn6_var"].astype(np.float64) + 1e-5)
+A = (w * s[:,None,None,None]).reshape(128,-1)
+c = s*(b-W["bn6_mean"]) + W["bn6_beta"]
+F = W["fc1_w"].astype(np.float64)
+T = np.column_stack([A,c])
+norm = np.linalg.norm(T,axis=1)
+C = T@T.T / np.outer(norm,norm)
+np.fill_diagonal(C,-np.inf)
+print("folded filter norms", np.percentile(norm,[0,10,25,50,75,90,100]))
+print("folded bias", np.percentile(c,[0,10,25,50,75,90,100]))
+print("nearest positive cosine", np.percentile(C.max(axis=1),[0,10,25,50,75,90,100]))
+print("A singular values", np.linalg.svd(A,compute_uv=False))
+print("F singular values", np.linalg.svd(F,compute_uv=False))
+print("bn6 gamma",np.percentile(W["bn6_gamma"],[0,10,25,50,75,90,100]))
+print("fc1 bias",np.percentile(W["fc1_b"],[0,10,25,50,75,90,100]))
+print("top nearest pairs",[(i,int(np.argmax(C[i])),float(np.max(C[i]))) for i in range(20)])

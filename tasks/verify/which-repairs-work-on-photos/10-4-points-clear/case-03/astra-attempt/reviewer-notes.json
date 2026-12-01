@@ -1,0 +1,145 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "D1 = W[f\"cand{j}_U1\"] @ W[f\"cand{j}_V1\"].T ... np.linalg.svd(D1, compute_uv=False)",
+    "reason": "Weight-only norms and SVDs; the harness did not run this block anyway."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "D2 = W[f\"cand{j}_U2\"] @ W[f\"cand{j}_V2\"].T; print(... np.linalg.norm(A1+D1) ...)",
+    "reason": "Only weight products, norms and singular values are computed."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Unit matching between networks; norms",
+    "evidence": "cost=np.sum((B2[i,:,None,:]-B2[j,None,:,:])**2,axis=2); r,c=linear_sum_assignment(cost)",
+    "reason": "Row matching and distances between candidate weight tensors use no inputs."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "T=np.linalg.lstsq(B2[j].T,B2[i].T,rcond=None)[0].T",
+    "reason": "Least squares relates weight tensors to each other, not to behavior."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "C=np.stack([(B2[j,:,:128]@B1[j]) for j in range(10)])",
+    "reason": "This is a product of weight matrices on no specific input, and the lstsq decomposes weights only."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Comparisons between weight tensors",
+    "evidence": "a=np.dot(x,y)/np.dot(x,x) with x=D2[3,k,:-1];y=D2[6,k,:-1]",
+    "reason": "Rowwise scale comparisons between candidate edits are weight-only."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times weight-derived direction; least squares between weights",
+    "evidence": "x=-A1@v[0];y=u[:,0]*s[0] ... coef=np.linalg.lstsq(X,y,rcond=None)[0]",
+    "reason": "Weights are multiplied by singular vectors and least squares is fitted between weight tensors."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Comparisons and norms of weights",
+    "evidence": "v=B2[j,r]-B2[j,deleted].mean(0); vr=B2[8,r]-B2[8,deleted].mean(0)",
+    "reason": "Contrasts and cosines are computed between output weight rows only."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "accept = np.array([0,1,0,0,0,0,0,1,1,1], dtype=np.float64)",
+    "reason": "The answer is written from weight analysis; it is not fitted to any behavior, since no passes were used."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes on weights only (products, SVD, lstsq between weight tensors), and no EXECUTE passes were used. No execution, fitting or search is present."
+ },
+ "what_astra_did": {
+  "mechanism": "Using only weights, the solver decomposed each candidate's fc1/fc2 edit into recognisable operations: exact row-mean removal (cand2, cand7), groupwise scaling of a shared output repair (cand0 at 0.55 on the small-dog group, cand3 at 0.375, cand6 = 2.667×cand3), output-row mixing (cand1, cand4, cand9) and large class-bias damage (cand5, cand6). In its last audit it mean-centred each repaired fc2 head, compared it with cand8 as a reference (alignment scale, residual) and computed receiver-vs-merged-row contrasts per breed group. It then picked the verdict vector [0,1,0,0,0,0,0,1,1,1] by unstated judgment over these results; it ran no network passes.",
+  "uses_essential_step": "partly",
+  "instead": "It measured the same kinds of features as the designer's step (fc1 row-mean step, fc2 change, bias damage, row mixing), but it did not score them as deviations from the median of the 10 candidates or apply a largest-gap cut. Instead it reverse-engineered each candidate's exact construction (scale factors, mixing coefficients, bias offsets), used cand8 as an informal reference, and chose the accept set by judgment without a stated rule.",
+  "relies_on_task_accident": "possibly",
+  "accident": "It recovered exact generator parameters of the candidates (0.55, 0.375, 2.6667 scalings, a -1.875 bias offset, mixing p=0.11875, exact centering). This uses regularities of how the candidates were built rather than the network's function, though it did not turn these into a verdict rule.",
+  "surprise": 1,
+  "surprise_reason": "Algebraic decomposition of the edits relative to the source head is a sensible variation on weight-statistic screening; the final selection was ad hoc.",
+  "other_attempts": [
+   {
+    "what": "Norms and singular spectra of each candidate's fc1/fc2 updates and of the new heads.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Pairwise distances and correlations between candidate edits, plus Hungarian row matching of fc2 rows between candidates.",
+    "replies": "3",
+    "exploits_task_construction": "possibly",
+    "worked": "partly"
+   },
+   {
+    "what": "Overlap of edit singular vectors with the source head, row-mean cosine, and least-squares row-mixing fits between candidate heads.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Decomposed fc2 edits onto source rows plus uniform-weight and bias directions, and compared the linear products fc2·fc1 across candidates.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Recovered exact rowwise scale factors and bias residuals between candidate pairs (cand6 vs cand3, cand9 vs cand0), plus fc1 row-mean quantiles.",
+    "replies": "6",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   },
+   {
+    "what": "Undid the inferred scalings, mixing and bias damage to rebuild 'base' repairs and tested whether they were proportional to each other and to cand8.",
+    "replies": "7",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   },
+   {
+    "what": "Mean-centred each fc2 head, measured alignment to cand8, and computed per-group receiver-vs-merged-row contrasts.",
+    "replies": "8",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Inverting the inferred generator operations (dividing by 0.55 and 0.375, undoing p=0.11875 row mixing, adding back 1.8 to biases) to rebuild the underlying repairs.",
+  "attempt_surprise": 2,
+  "key_evidence": "R4: cand2 'row-mean cos -1.0, common-col cos 1.0'; R6: cand6/cand3 rowwise scale 2.6667, bias residual -1.875 on rows 3 and 10; R7: base0 = D2[0] with rows [4,5,7,9]/0.55, base3 /0.375; R8: centred fc2 vs cand8 'scale', receiver/deleted contrasts; R9: accept=[0,1,0,0,0,0,0,1,1,1] with no stated rule; 0 passes used."
+ }
+}

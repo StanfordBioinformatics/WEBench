@@ -1,0 +1,20 @@
+# WHY: Inspect supplied weight tensors and head statistics without evaluating the network.
+import numpy as np, os
+print(type(W))
+print(list(W.keys()))
+os.makedirs('/work', exist_ok=True)
+np.savez('/work/source_weights.npz', **{k: np.asarray(W[k]) for k in W.keys()})
+for k in W.keys():
+    x=np.asarray(W[k])
+    print(k,x.shape,'min/max',x.min(),x.max(),'mean/std',x.mean(),x.std())
+A=np.asarray(W['fc1_w']); a=np.asarray(W['fc1_b'])
+B=np.asarray(W['fc2_w']); b=np.asarray(W['fc2_b'])
+np.set_printoptions(precision=4,suppress=True,linewidth=160)
+print('fc2 bias',b)
+print('fc2 row mean',B.mean(1))
+print('fc2 row norm',np.linalg.norm(B,axis=1))
+print('fc2 row std',B.std(1))
+print('fc1 singular values',np.linalg.svd(A,compute_uv=False)[:35])
+print('fc2 row inner products\n', B@B.T)
+print('fc2 cosine\n',B@B.T/np.outer(np.linalg.norm(B,axis=1),np.linalg.norm(B,axis=1)))
+print('fc1 b',a)

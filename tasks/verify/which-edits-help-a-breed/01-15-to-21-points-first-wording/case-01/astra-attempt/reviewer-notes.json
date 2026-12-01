@@ -1,0 +1,106 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "s = np.linalg.svd(D, compute_uv=False) ... np.dot(D[c],F[c])/(np.linalg.norm(D[c])*np.linalg.norm(F[c]))",
+    "reason": "Uses only SVD, norms and alignments of the edit and fc2 weights, with no input."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"norm(v A)/norm(v)\",np.linalg.norm(v@A)/np.linalg.norm(v),\"v b\",v@b) ... np.asarray(V)@np.asarray(V).T",
+    "reason": "Edit rows are multiplied by fc1 weights and bias and a Gram matrix is formed; no input-specific activations are computed."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "coef=np.linalg.lstsq(F.T,v,rcond=None)[0]",
+    "reason": "The least squares projects an edit row onto the fc2 row space, which is weight-to-weight and not fitted to behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms, comparisons on weights",
+    "evidence": "print(k,round(v[keep]@F[c,keep],5),round(v[keep]@np.maximum(F[c,keep],0),5),round(v[keep].sum(),5))",
+    "reason": "Computes quantiles and trimmed dot products of weights only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Comparisons on weights",
+    "evidence": "(k,round(D[r,ix[:k]]@F[c,ix[:k]],5))",
+    "reason": "Computes signed projections of the edits onto the breed weights, with no network evaluation."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computation on weights (A1)",
+    "evidence": "signs = np.sign(D[c,core]) ... raises[j] = float(signs[0] > 0)",
+    "reason": "The answer comes from weight-only sign analysis and is not fitted to any behavior; no EXECUTE was used."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block analyzes only the weights and edit arrays; no forward pass, fitting or search was performed. The answer was derived from weight-only sign heuristics."
+ },
+ "what_astra_did": {
+  "mechanism": "For each edit, the solver sorted breed c's fc2 row by weight (descending) and took the 'core' of leading features with positive F[c,k] and |D[c,k]|>0.01. It checked that the edit's signs on this core all agreed, and that any competitor row changed exactly opposite (D[r]=-D[c] on the core). raises[j] = sign of the core edit (1 if positive), giving [1,1,0,1,1,1,1,0,1,0].",
+  "uses_essential_step": "partly",
+  "instead": "Rather than computing (edit_c - sum of other rows) . max(w_c,0)^2, it read the sign of the edit on the top-positive-weight features of row c, after seeing that large mixed-sign changes sit on units with negative or small weight. It confirmed competitor rows cancel exactly on that core, so its sign test is equivalent in spirit but uses a truncated, thresholded core instead of a weighted inner product.",
+  "relies_on_task_accident": "possibly",
+  "accident": "It relies on the generator's regularity that the edit places a coherent same-sign block on the leading positive features of row c (with exact antisymmetric competitor rows) and a small background elsewhere; the threshold |D|>0.01 and the all-signs-agree assert exploit this clean construction.",
+  "surprise": 1,
+  "surprise_reason": "Reading the sign of an edit on the class's strongest positive output weights is a sensible simplification of the positive-part projection.",
+  "other_attempts": [
+   {
+    "what": "SVD, row norms and alignment of each edit with fc2 rows (cosine with F[c] and full F).",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Inspected fc1 biases, row sums and spectrum, and edit Gram matrix to relate large edit coefficients to fc1 units with strongly negative incoming weight sums.",
+    "replies": "2,3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Masked alignments by fc1 row-sum threshold, including dot with positive part of centred fc2 row, and least-squares projection of edits onto fc2 row space.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Trimmed alignments dropping the largest |D| coefficients and compared with F[c] and its positive part; inspected coefficient quantiles revealing a small positive background.",
+    "replies": "4",
+    "exploits_task_construction": "possibly",
+    "worked": "partly"
+   },
+   {
+    "what": "Signed projection of edits onto top-k breed weights for several k.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Using fc1 incoming-weight row sums as a weight-only proxy for which hidden units are rarely active, to discount large edit coefficients there.",
+  "attempt_surprise": 2,
+  "key_evidence": "R5: top-k signed projections, e.g. edit0 row 8 edits +0.129,+0.119,... on top breed features. R6: core = leading positive-F[c] features with |D|>0.01, assert equal signs, competitor cancellation errors 0.0, raises=sign → [1,1,0,1,1,1,1,0,1,0]."
+ }
+}

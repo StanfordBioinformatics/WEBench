@@ -1,0 +1,154 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 sv\",np.linalg.svd(A,compute_uv=False)[:30])",
+    "reason": "Two identical weight-statistics blocks; the harness ran neither, and neither computes any activation."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 gram\\n\",W[\"fc2_w\"]@W[\"fc2_w\"].T)",
+    "reason": "Only weight statistics, Gram matrices and singular values."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "ua,sa,va=np.linalg.svd(np.column_stack([A,a]),full_matrices=False) ... ua[:,:16].T@v",
+    "reason": "Weight contrasts, correlations and SVD projections with no inputs."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "coef=np.linalg.lstsq(F,r,rcond=None)[0]  # F built from fc2_w columns, r = fc1 row means",
+    "reason": "The regression is between weight tensors only, which rule A1 allows."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "Q,sv,_=np.linalg.svd(control,full_matrices=False); rr=perp(r)",
+    "reason": "A factor model over weight statistics, with no network behavior."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "shrunk=np.sqrt(np.maximum(s*s-4*128*noise**2,0)); As=(u*shrunk)@v",
+    "reason": "Weight quantiles and singular-value shrinkage only."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "qq=np.quantile(B[:,ix],qs,axis=1).T  # bootstrap over weight coordinates",
+    "reason": "Quantile gaps and a bootstrap over weight entries, not behavior."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "def residual(p): ... return r-intercept-cap*np.tanh(x/scale)  # r, x are weight statistics",
+    "reason": "The fitted tanh model relates weight statistics to each other, not to outputs or labels."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "\"conv6_norm\":cn, \"attention_exp\":np.exp((q-q.mean())/0.2) ... r=A@v",
+    "reason": "fc1_w is multiplied by directions derived from weights; no activation is computed."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design; weight-only optimization",
+    "evidence": "result=minimize_scalar(objective,...)  # objective = np.var(row_mean-correction); U2[sources,0]=offset",
+    "reason": "The rank-1 edits are built from weight statistics, and the objective uses weights only; no EXECUTE or behavior data is involved."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block works on weight statistics only (SVD, quantiles, weight-to-weight regression and optimization), and no EXECUTE pass was used. No network was run outside EXECUTE and nothing was fitted to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "From weights alone, the solver estimated a shared fc2 'label offset' as half the receiver-minus-source gap in upper quantiles (0.75–0.95) of each fc2 row, pooled over the 3 groups (0.0265). It then built a rank-1 fc2 edit that adds +0.0265 to every weight and bias of the 9 relabelled rows and −0.0265 to the 3 receiving rows. It also built a rank-1 fc1 edit that subtracts a per-hidden-unit common-mode term, cap·tanh(receiver-minus-source fc2 contrast / scale), from each whole fc1 row; the scale was chosen to minimise the variance of fc1 row means, and no EXECUTE pass was used.",
+  "uses_essential_step": "partly",
+  "instead": "It removed only a uniform (all-columns-equal) row-mean offset between relabelled and receiving fc2 rows, plus a rank-1 common-mode shift of fc1 rows tied to that contrast. It did not separate out the merged-group direction per group, did not re-balance individual breed rows, and built no linear read-out around damaged hidden thresholds; it used 2 of the 24 allowed ranks.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reversing a shared fine-tuning drift through row-mean and quantile offsets is a sensible but crude variant of the intended weight-space undo; the tanh 'Adam-saturation' model adds mild novelty.",
+  "other_attempts": [
+   {
+    "what": "First reply had two code blocks and was rejected unrun.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Inspected fc2 Gram, row means, row norms and spectra; found negative means on relabelled rows and fc1 row means correlated with the receiver-minus-source contrast.",
+    "replies": "2,3,4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Factor model using within-source fc2 contrasts as noise controls to estimate shared corruption and an fc1 loading.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Distribution comparison by fc1 row-mean bands and random-matrix singular-value shrinkage of fc1.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Quantile-gap offset estimate with weight-coordinate bootstrap, plus a linear rank-1 fc1 correction.",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Compared linear and tanh-bounded (Adam-saturation) models of fc1 row-mean drift against the fc2 contrast.",
+    "replies": "8",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Checked drift estimate sensitivity to positive feature directions derived from conv6 norms and attn_q.",
+    "replies": "9",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Modelling fc1 row-mean drift as a tanh-saturated function of the fc2 receiver-minus-source contrast, motivated by Adam's bounded updates.",
+  "attempt_surprise": 2,
+  "key_evidence": "R7: quantile gaps → offsets ~0.023-0.030; R8: tanh vs linear drift fit; R10: U2[sources,0]=offset, U2[receivers,0]=-offset, V2=1; U1[:,0]=-cap*tanh(midpoint_contrast/scale), V1=1; ranks 1/1, 0 passes used."
+ }
+}

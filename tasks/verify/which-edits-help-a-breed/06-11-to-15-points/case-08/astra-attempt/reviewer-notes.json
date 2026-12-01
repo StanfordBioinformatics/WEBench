@@ -1,0 +1,100 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "contrast = D[c] - np.mean(np.delete(D,c,axis=0),axis=0) ... np.linalg.svd(D,compute_uv=False)",
+    "reason": "Both blocks (not run by the harness) compute only norms, contrasts, cosines and singular values of the supplied weights."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "rownorm = np.linalg.norm(D, axis=1) ... np.linalg.svd(D,compute_uv=False)[:8]",
+    "reason": "Weight-only statistics; no input is passed through the network."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a row of another matrix",
+    "evidence": "da=d@A ... d@b ... F@d/(np.linalg.norm(F,axis=1)*np.linalg.norm(d))",
+    "reason": "Edit rows are multiplied by fc1 weights and biases, a weight-by-weight product, not an activation for an input."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "C=F-F.mean(axis=0) ... u@v/(v@v) ... np.sum(D[r]@A),D[r]@b",
+    "reason": "Only weight-derived dot products, cosines and masks are computed."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "m=F[c]>threshold ... d[m]@F[c,m] ... d@np.maximum(C[c],0)**p",
+    "reason": "Thresholded sums and dot products of the edit and fc2 weights; no network is run."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "top=np.argsort(F[c])[-6:]; signs=np.sign(D[c,top]); raises[j]=float(signs[0]>0)",
+    "reason": "Verdicts come from signs of edit weights on top fc2 coordinates; no behavior is fitted and no network is executed."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only statistics and products of the supplied weights. No EXECUTE pass, forward pass or fitting to behavior occurs."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver took, for each edit j, the 6 fc1 units with the largest fc2 weight for breed c_j (F[c]). It used the sign of edit row c on those 6 units as the verdict, asserting that all 6 signs agree and that the changed competitor row equals the negated target delta there. raises[j] = 1 if that common sign was positive, otherwise 0.",
+  "uses_essential_step": "partly",
+  "instead": "It approximated the inner product with max(w_c,0)^2 by a sign vote on the top-6 positive-weight coordinates of row c. It ignored magnitudes and the mixed-sign tail, and handled the other edited rows only by checking they are exactly opposite there.",
+  "relies_on_task_accident": "possibly",
+  "accident": "The edits have uniform signs on the class's strongest coordinates and exactly negated competitor rows there, a regularity that looks planted by the generator; the top-6 vote works only if the generator concentrates the effect this cleanly.",
+  "surprise": 1,
+  "surprise_reason": "Restricting to the strongest positive class weights is a coarse, sensible version of the textbook positive-part inner product.",
+  "other_attempts": [
+   {
+    "what": "Edit row norms, target-minus-mean contrast, cosine with fc2 class contrast, and singular values.",
+    "replies": "1-2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Analysed fc1 bias, row norms, provably dead units, edit times fc1_w, and cosines of edit rows with output rows.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Masked dot products of the edit with centred class weights (positive part, small deltas, fc1-sum masks) and a check of exact negation in competitor rows.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Threshold sweeps on F[c] (sums, sign counts, dots) and powers d@max(C_c,0)^p for p = 1..4, close to the essential quantity, for target, competitor and their difference.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Weighting the edit by powers of the positive centred class weight (p = 1..4) to test how robust the sign is.",
+  "attempt_surprise": 1,
+  "key_evidence": "R6: top=np.argsort(F[c])[-6:]; signs=np.sign(D[c,top]); assert all equal; raises[j]=signs[0]>0; assert competitor D[r,top]==-D[c,top]. Result [1,1,0,1,1,1,0,1,0,1]. R5 computed d@max(C[c],0)**p, which was not used for the final answer."
+ }
+}

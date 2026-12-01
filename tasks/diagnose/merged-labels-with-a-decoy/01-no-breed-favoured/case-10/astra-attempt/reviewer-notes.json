@@ -1,0 +1,70 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "V=np.asarray(W[\"fc2_w\"]) ... print(j, b[j], v.mean(),v.std(),np.abs(v).sum(),np.linalg.norm(v),...)",
+    "reason": "Only statistics of head weights are computed; no input is run."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "s=U.mean(axis=1) ... print(\"head product row norms\",np.linalg.norm(V@U,axis=1)); print(np.corrcoef(V))",
+    "reason": "Weight products, correlations and statistics with no specific input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "metrics=np.column_stack([np.quantile(V,.75,axis=1), ... tails[:,-8:].mean(axis=1), ... (V>.1).sum(axis=1)])",
+    "reason": "Tail statistics of fc2_w rows only; nothing is executed or fitted."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels=np.array([0,5,5,3,4,5,6,7,4,4,4,5]); M[np.arange(12),labels]=1.0",
+    "reason": "Writes the answer inferred from weight statistics; it is not fitted to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All blocks compute statistics on head weights only, with no forward passes and no fitting. The answer was written from weight-based inference."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver used only the fc2 weights. For each fc2 row it computed upper-tail statistics (q75, q90, q95, top-8 mean, top-16 mean, count above 0.1) and found six rows (1, 2, 11 in B; 8, 9, 10 in C) whose tails were all below those of the other six rows. It declared a group merged when it held three suppressed rows, took the group's remaining high row (Boxer 5, Birman 4) as the absorbing label, and called group A healthy.",
+  "uses_essential_step": "partly",
+  "instead": "It used the core idea that relabelled rows move down and the absorbing row moves up, but read it qualitatively from fc2 row tail statistics. It did not compare row sums with the expected one-AdamW-step-per-step shift sizes for a merge versus a weighted breed. It did not use fc1 row movement. It ruled out a weighted-breed decoy only by noting that exactly three rows per group were suppressed.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reading suppressed output rows from fc2 tail quantiles is a simple, natural version of the intended row-shift reasoning, without the quantitative check.",
+  "other_attempts": [
+   {
+    "what": "Computed per-row fc2 bias, mean, std, L1, L2, positive fraction and quantiles, plus fc1 bias and row-norm quantiles.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Sorted hidden units by fc1 row mean, compared fc2 means, maxima and q90 within hidden-unit subsets, and computed V@U row norms and fc2 row correlations to test for a weighted-breed decoy.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Splitting hidden units by their fc1 row mean and comparing fc2 statistics within each subset.",
+  "attempt_surprise": 1,
+  "key_evidence": "R3: all five tail metrics separate suppressed rows [1,2,8,9,10,11] (max top8mean 0.0868) from retained rows (min 0.1082); within groups, B ranks 5 first and C ranks 4 first. R4: labels [0,5,5,3,4,5,6,7,4,4,4,5]. No EXECUTE passes were used."
+ }
+}

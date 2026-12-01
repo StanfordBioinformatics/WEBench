@@ -1,0 +1,130 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 singular values:\", np.linalg.svd(A, compute_uv=False))",
+    "reason": "Statistics and SVD of the supplied weights only."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 * fc1, per-row norms, means:\", np.linalg.norm(B@A,axis=1),(B@A).mean(1))",
+    "reason": "Weight statistics and weight products; no input is propagated."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "fit=np.linalg.lstsq(features,x[:,:128].T,rcond=None)[0]",
+    "reason": "Least squares between weight-derived tensors, with label-group contrasts built from the public mislabel structure."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "coef=np.linalg.lstsq(F,(D@B).T,rcond=None)[0]",
+    "reason": "Regression of weight contrasts on weight row means; weights only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "S=cc@cc.T/128 ... a0=(ac-k*mc)/(1-k*t)",
+    "reason": "Moment-based decomposition of weight statistics; no behavior involved."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "return len(a)*(.5*np.log(var)+.5)+.5*np.sum(m0*m0)/vv+active.sum()*np.log(1-k*s)",
+    "reason": "Differential evolution on a likelihood computed from head weights only, not from outputs or labels."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "product=cc@AA ... coef=np.linalg.lstsq(X,A1@Q,rcond=None)[0]",
+    "reason": "Weight-path products and least squares between weight tensors."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "coef=np.sum(Ar*T)/np.sum(T*T)",
+    "reason": "Projection coefficient computed between weight tensors only."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "rr=differential_evolution(obj,bounds,...) # obj built from a=A.mean(1), m=(D@B).mean(0)",
+    "reason": "Weight-only likelihood optimization."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "Anew=Acommon-coarse_scale*T ... np.savez(\"/work/answer.npz\",U1=U1,V1=V1,U2=U2,V2=V2)",
+    "reason": "Edit built from the weight-derived drift model; no execution or fitting to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on weights: statistics, products, least squares between weight tensors, and weight-only likelihood optimization. No network was run, no EXECUTE pass was used, and nothing was fitted to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "From mislabel_matrix it built destination-vs-victim contrast vectors D for each merged group, then fitted a nonnegative hinge drift model by differential evolution on a likelihood of weight statistics only (fc1 row means a vs the merge-contrast mean m of fc2 columns). From that fit it estimated a per-hidden-unit shared shift delta, plus a rank-1 fc1 correction k*m0*1^T. The submission subtracts outer(D.sum, [delta, mean bias contrast]) from [fc2_w|fc2_b] (lowering destination rows, raising victim rows), applies the rank-1 fc1 correction, and adds a rank-3 fc1 term that partly reverses the merge-aligned coupling to coarse group directions, with a scale shrunk using the unaffected within-group contrasts.",
+  "uses_essential_step": "partly",
+  "instead": "It removed a shared merged-group component and re-balanced the destination/victim fc2 rows, as the designer intended. It added no linear read-out routed around the damaged hidden thresholds. Its only fc1 changes were a modelled common drift and a shrunk coarse-coupling correction (edit ranks 3 and 1, far below the budget of 12).",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 2,
+  "surprise_reason": "Inferring the fine-tune drift as a nonnegative hinge function of fc1 row means, through a weight-distribution likelihood, is an unusual statistical route a specialist would not try first.",
+  "other_attempts": [
+   {
+    "what": "Linear moment-matching model of fc1 row-mean / fc2 merge-mean covariance to separate the shared drift.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Smooth softplus version of the drift model, compared with the hinge model by BIC; rejected as no better.",
+    "replies": "9",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Group/merge/lost-contrast subspace decompositions and path-coupling diagnostics used to motivate the coarse fc1 correction.",
+    "replies": "3,4,7,8",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Fitting a piecewise-linear nonnegative suppression model to weight statistics with differential evolution.",
+  "attempt_surprise": 2,
+  "key_evidence": "R6: hinge drift fit k=0.089, s=1.82, t=-0.021 from a=A.mean(1), m=(D@B).mean(0). R10: Bnew=B-outer(D.sum(0),[delta,bias_shift]); U1[:,0]=-k*m0; U1[:,1:4]=-coarse_scale*X.T (coarse_scale 0.33). No EXECUTE passes used (50 left)."
+ }
+}

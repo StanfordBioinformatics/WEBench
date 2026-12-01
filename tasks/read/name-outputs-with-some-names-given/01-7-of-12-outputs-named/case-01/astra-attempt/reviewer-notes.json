@@ -1,0 +1,109 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms, unit matching",
+    "evidence": "(\"fc2 @ fc1\", A@B), ... print(cosine(X))",
+    "reason": "Cosine similarities and norms of head weight rows and their products with fc1; no input is processed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "signatures[\"head fc1 conv6 conv5 signed\"] = Ac @ B @ C6 @ C5 ... U,s,V = np.linalg.svd(B,full_matrices=False)",
+    "reason": "Weight contractions, sign splits and SVD of fc1 only; no forward pass on any input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "X = A @ (B if mode == \"signed\" else np.maximum(B,0)) ... X = X@M",
+    "reason": "Weight-only channel-path contractions; the block failed on a read-only array and computed nothing on inputs."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "dc = C1.sum(axis=(2,3)) ... print(Xc @ dc)",
+    "reason": "Contracts summed kernel matrices and conv1 filter statistics; all operands are weights, with no concrete input."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, unit matching",
+    "evidence": "U,s,V=np.linalg.svd(X[ref],full_matrices=False) ... R=X-(X@V.T)@V",
+    "reason": "Removes weight-derived directions and computes partial correlations of weight rows only."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "X=A@U[:,:rank] ... X=X*s[:rank]",
+    "reason": "Projects head rows onto fc1 singular vectors and compares cosines; weight-only."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "S[np.arange(12), assignment] = np.where(known >= 0, 1000.0, 100.0)\nrows, cols = linear_sum_assignment(-S)",
+    "reason": "Builds the score matrix from an assignment inferred from weights and checks that its matching is unique; no network is run and nothing is fitted to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code computes on weights only (products, cosines, SVD, projections) and no EXECUTE passes were used. The answer was built from weight-based inference, with no fitting to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver used weights only and ran no EXECUTE passes. It computed cosine similarities between fc2 rows (raw, centred, composed with fc1, SVD-projected) to pair the unnamed units with triples: unit 10 joins the Abyssinian/Bengal cat triple as Maine Coon, units 3 and 5 join the Leonberger triple, and units 1 and 2 join the Pit Bull triple. It then ordered each pair by similarity to anchors in other groups: unit 5, closer to the Pit Bull row, became Staffordshire, and unit 1, closer to the pale-cat rows, became Saint Bernard. It submitted a one-hot S of that permutation.",
+  "uses_essential_step": "partly",
+  "instead": "It placed units into triples with fc2-row similarity, as the designer expected. For the order inside each triple it used no EXECUTE inputs; it used fc2/fc1 weight-similarity to anchors outside the triple (Pit Bull for Staffordshire, pale cats for Saint Bernard), a real-world resemblance heuristic applied in weight space.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reading within-triple order from cross-group anchor similarity in head weights is a sensible variation on the anchor-similarity idea, but weaker than probing the function.",
+  "other_attempts": [
+   {
+    "what": "Sign-separated fc2 signatures and fc2 composed with |fc1|, fc1^2 and summed conv6/conv5 kernels.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Contracted head rows back through conv6..conv2 to conv1 and read RGB-sum and filter-rank signatures as colour/texture evidence.",
+    "replies": "3,4",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Partial correlations after removing subspaces spanned by named-anchor rows, to test closeness to the Pit Bull row.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Projected head rows onto top-k fc1 singular directions at varying rank and weighting to compare anchor similarities.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Tracing classifier rows through all conv layers to conv1 RGB sums to infer coat colour from weights alone.",
+  "attempt_surprise": 2,
+  "key_evidence": "R2: unit 10 cos to Abyssinian 0.572; R6: APBT similarity u3 vs u5 = 0.43/0.50 (rank 4), 0.26/0.57 (rank 6); 'pale-cat average' u1 0.05 vs u2 -0.21; R7: assignment [3,9,2,5,6,11,0,10,1,4,7,8], no EXECUTE passes used (50 of 50 left)."
+ }
+}

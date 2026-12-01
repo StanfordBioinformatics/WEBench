@@ -1,0 +1,178 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products, SVD, norms",
+    "evidence": "s=np.linalg.svd(a,compute_uv=False)",
+    "reason": "Computes statistics and singular values of the weights only."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "D=A@S6@S5 ... np.einsum(\"ij,jk,ik->i\",D,C,D)",
+    "reason": "Uses weight products and Rayleigh quotients, with no input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "np.linalg.pinv(S5,rcond=r)@np.linalg.pinv(S6,rcond=r)@...; V=K@K.T",
+    "reason": "Builds class directions and metrics from weights only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "np.save(\"/work/probes.npy\",p.astype(np.float32))",
+    "reason": "Generates fixed procedural inputs without running or optimizing against the network."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "v=z[\"conv4_b\"]+mu*C.sum(1); r=D@v/n",
+    "reason": "Compares biases with weight row sums and projects them onto weight-derived directions."
+   },
+   {
+    "reply": 11,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "a,res=nnls(-T[list(inds)].T,v)",
+    "reason": "Decomposes a weight-only anomaly onto weight-derived directions, with no behavior data."
+   },
+   {
+    "reply": 12,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "coeff,res=nnls(A*signs,v,maxiter=500)",
+    "reason": "Uses constrained least squares on weight-derived quantities only."
+   },
+   {
+    "reply": 13,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times weight-derived vector",
+    "evidence": "m=lsq_linear(A,rhs,...).x  # rhs=-conv5_b; r=z[\"conv4_b\"]+C@(m-shift)",
+    "reason": "The moments are fitted to conv5 bias weights, not to behavior; conv4 is multiplied by a weight-derived vector."
+   },
+   {
+    "reply": 14,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "moment=mu+ns*rn+bs*beta; r=z[\"conv4_b\"]+C@moment",
+    "reason": "The priors come from conv3 weights only."
+   },
+   {
+    "reply": 15,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "S[l]=spatial_sum(z[f\"conv{l}_w\"],h,w,d,d); Q=z[\"attn_q\"]@S[6]@S[5]",
+    "reason": "Applies boundary-corrected weight products, with no input."
+   },
+   {
+    "reply": 16,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "cf=np.linalg.solve(A.T@A+reg*np.eye(len(allm)),A.T@b[\"C\"].ravel())",
+    "reason": "Decomposes the conv4 matrix onto weight-derived outer products."
+   },
+   {
+    "reply": 22,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass_<k>.npz and analyzing",
+    "evidence": "z=np.load(f\"/work/pass_{i}.npz\") ... np.bincount(ys.argmax(1),minlength=16)",
+    "reason": "Summarizes saved EXECUTE outputs without fitting."
+   },
+   {
+    "reply": 23,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "coef=np.linalg.lstsq(np.c_[s,np.ones(96)],z[\"conv3_b\"],rcond=None)[0]",
+    "reason": "Regresses a bias onto weight row sums, which is weight-only analysis."
+   },
+   {
+    "reply": 24,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "mask[[10,11,13]]=1.0",
+    "reason": "Writes a diagnostic conclusion; no parameter is solved to match outputs."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code is weight-only analysis, probe construction, or analysis of EXECUTE results. No forward pass outside EXECUTE, no fitting to behavior, and no search."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver measured how far conv4_b departs from the folded-BN relation b ≈ β − m·s by forming the residual r = conv4_b + μ·C·m, where C is the grouped, boundary-corrected spatial kernel-sum matrix and m is a channel-moment prior taken from the untouched conv3/conv5 biases. It projected r onto class directions D = centred fc2 · fc1 · S6 · S5, using ridge solves and sign-constrained NNLS over all 560 triples, and swept the μ, moment and direction variants. The swept rankings converged on 10, 11 and 13 (counts 81/56/81 in reply 23), and the solver submitted those three, citing as supporting evidence that they never won on its fixed drawings.",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "This is the designed BN-tie residual route, varied with boundary-corrected coverage factors, moment priors from untouched layers, and triple-wise NNLS decompositions.",
+  "other_attempts": [
+   {
+    "what": "Rayleigh quotients of the grouped conv4 kernel-sum matrix along class directions, including per group, per spatial offset and row-normalised versions.",
+    "replies": "2,3,10,14",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Alternative class directions: positive-part and guided weight products, pseudo-inverse back-projections, and conv3-Gram metrics.",
+    "replies": "3,13,15",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Decomposing the conv4 matrix itself into class-aligned outer products plus nuisance terms.",
+    "replies": "16",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regressing out the attention-query direction as a nuisance component.",
+    "replies": "15",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "EXECUTE on 160 fixed procedural textures and face drawings, then counting which units never win (10, 11, 13).",
+    "replies": "4-9,17-22",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Decomposing the conv4 kernel-sum matrix into class-aligned outer products D_j ⊗ (Cov·D_j) plus group-identity and nuisance terms.",
+  "attempt_surprise": 2,
+  "key_evidence": "R10: conv4 bias/row-sum corr -0.70 vs ~-0.98 for the untouched layers. R12: NNLS triples gave 13 and 15 most often, split between 10 and 11. R23: 'Top-three frequencies across 81 upstream weight priors' give 10:81, 11:56, 13:81. R24 selects 10, 11, 13 and also cites the never-winning probes."
+ }
+}

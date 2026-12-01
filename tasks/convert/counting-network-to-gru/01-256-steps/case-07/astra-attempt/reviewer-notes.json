@@ -1,0 +1,70 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products/norms/inspection of weights",
+    "evidence": "for i in range(44): w = [(j,float(A[\"W\"][i,j])) for j in np.flatnonzero(A[\"W\"][i])]",
+    "reason": "The block only lists the weight entries and saves them; it runs no network."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computation on weights alone",
+    "evidence": "\"W\": A[\"W\"]*s[None,:]/s[:,None], \"U\": A[\"U\"]/s[:,None] ... print(\"Counter curvature bound through 256 steps:\", 256*64**3*(1e-4)**2/3)",
+    "reason": "It undoes the power-of-two rescaling of the weights and computes a scalar bound; no input is propagated through a network."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "wh[2*H+counter,counter] = 1.0 ... bi[pulse] = -63.5*scale_counter*threshold_gain ... np.savez(\"/work/answer.npz\", **P); # Input generation only",
+    "reason": "The GRU weights are written analytically from the recovered mechanism, the inputs are only generated, and the error bounds are analytic; nothing is executed or fitted."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading /work/pass_<k>.npz and analyzing it",
+    "evidence": "R = dict(np.load(f\"/work/pass_{p}.npz\")); e = R[\"answer__outputs\"] - R[\"source__outputs\"]",
+    "reason": "It analyzes EXECUTE results only, and no weights are changed afterwards."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver inspected and rescaled the weights, built the GRU analytically from the recovered automaton, counter and delay design, and verified it only through EXECUTE passes 1 and 2. No forward pass outside EXECUTE and no fitting occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver undid the power-of-two unit rescalings and read the normalized recurrences off the weights: a 3-group automaton of 12 edge units, counter 1 (period 64) with an overflow pulse, counter 2 (period 98), a 6-step x[2] delay line, a gated read and hold registers. It wrote a GRU by hand. Automaton edges, the pulse and the boot pulse use saturated gates (gain 128, n=tanh(32r)). Counter 1 is a small-amplitude near-linear tanh unit (scale 1e-4) with a gain-1e6 threshold pulse, the analogue paths are linear tanh at scale 4e-6, and the hold registers use z≈1 except on the load pulse. It dropped counter 2 and its register because counter 2 cannot fire within 256 steps, copied V from the source with the scales divided out, and checked the result on 2 EXECUTE passes (max error 1e-10).",
+  "uses_essential_step": "partly",
+  "instead": "It did the horizon reasoning: counter 2 never fires in 256 steps, and counter-1 tanh curvature was bounded over 256 steps. It never ran the gate-gain diagnostic; it chose large gate pre-activations (±64) so held values barely leak, with no explicit 254-step hold-error analysis.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Standard analytic conversion with saturated gates and small-signal linear tanh paths; dropping the unreachable second counter is a sensible variation.",
+  "other_attempts": [
+   {
+    "what": "Ran source and candidate on 8 random sequences drawn from the input law and compared outputs and states.",
+    "replies": "4,6",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Ran source and candidate on 8 structured sequences (constant and alternating sign patterns, analogue endpoints).",
+    "replies": "5,6",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "none",
+  "attempt_surprise": 0,
+  "key_evidence": "R2: normalized recurrences; unit 10 has -98 (counter 2), unit 4 has -64 (counter 1); 256-step curvature bound computed. R3: gain K=128 gates, counter scale 1e-4 with 1e6 threshold pulse, analogue scale 4e-6, hold z=0 only on the boot/pulse, counter 2 omitted. R6: max error 1.01e-10, second-counter pulse max 0."
+ }
+}

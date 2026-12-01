@@ -1,0 +1,85 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 row Gram:\\n\", B @ B.T)",
+    "reason": "Only weight statistics and a Gram matrix of fc2 rows are computed; no input is evaluated."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "P=B@A\nprint(np.column_stack([P.mean(1),np.linalg.norm(P,axis=1),P.min(1),P.max(1)]))",
+    "reason": "Quantiles, correlations and the product fc2@fc1 are computed from weights alone."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "U,s,Vt=np.linalg.svd(A,full_matrices=False) ... P=(B@U[:,:r])@U[:,:r].T",
+    "reason": "SVD of fc1 and projection of fc2 rows onto its singular directions are weight-only computations."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "margins=B-np.max(np.where(np.eye(12,dtype=bool)[:,:,None],-np.inf,B[None,:,:]),axis=1)",
+    "reason": "Column margins and support counts come from fc2/fc1 weights only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels=np.array([6,6,8,6,4,5,6,8,8,9,8,11]); M[np.arange(12),labels]=1.0",
+    "reason": "Encodes the answer inferred from weight analysis; nothing is fitted to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All blocks analyze head weights only; no forward passes, no fitting and no EXECUTE use. The answer was inferred from weight statistics."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver computed fc2 row statistics (mean, median, quantiles, top-5 means) and per-hidden-unit 'column support' counts: how many hidden units each class row wins, and its margin over the others, overall and restricted to units with positive fc1 row mean or large fc1 norm. Rows 6 and 8 had high means and many won columns, while their group mates (0,1,3 and 2,7,10) had low means and almost no won columns; group C rows all kept some won columns. It submitted A merged into 6, B merged into 8 and C healthy.",
+  "uses_essential_step": "partly",
+  "instead": "It used row-level fc2 means and counts of class-preferred hidden units to tell suppressed rows from absorbing rows and healthy ones. It never derived the expected per-step AdamW shift sizes for a merge versus a weighted breed, never compared those shift sizes across the 124 hypotheses, and used fc1 only through row-mean and row-norm filters. This is a qualitative version of the same weight-movement signature.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Using fc2 row means and column-winner counts to spot suppressed rows is a sensible heuristic variant of the expected AdamW-shift reasoning.",
+  "other_attempts": [
+   {
+    "what": "Correlated fc2 rows with fc1 summaries (row mean, row norm, bias, positive sum) and compared fc2 means across fc1-norm quintiles.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Compared fc2 tail statistics within subsets of hidden units and projected fc2 rows onto leading fc1 singular directions.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Inspected the fc2 row Gram matrix and the fc2*fc1 product row summaries.",
+    "replies": "1,2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Projecting fc2 rows onto the leading fc1 left-singular directions and comparing the residual means.",
+  "attempt_surprise": 1,
+  "key_evidence": "R3: fc2 row means 6:+0.0106, 8:-0.0001 vs A/B mates about -0.03; C rows -0.008 to -0.028. R4: column-winner counts restricted to fc1 mean>0 are near zero for 0,1,2,3,7,10 while every C row keeps several. R5 states this as the basis for the submission."
+ }
+}

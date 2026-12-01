@@ -1,0 +1,66 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms, comparisons of weights",
+    "evidence": "print(f\"Layer {k}: shape={A.shape}, nonzeros={np.count_nonzero(A)}, range=({A.min()},{A.max()})\")",
+    "reason": "Only inspects weight shapes, sparsity, ranges and which solvers are installed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices; interval bounds over the task's domain",
+    "evidence": "P = W[f\"W{k}\"] @ H ... lb = p[0] - np.abs(p[1:13]).sum()",
+    "reason": "Symbolic composition of affine maps over weights, with full-box interval bounds and no concrete input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "LP/interval bounds over the task's domain",
+    "evidence": "bounds = [(-1.0,1.0)]*12 + ...; lo = lp(a[1:]).fun + a[0]",
+    "reason": "LP relaxation bounds are computed over the whole box [-1,1]^12."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "MILP over the task's domain; optimum and witness",
+    "evidence": "r=milp(obj,integrality=integrality,bounds=Bounds(lb,ub),...); print(\"MILP maximum:\",-r.fun+c[0], \"maximiser:\",r.x[:12])",
+    "reason": "An exact ReLU MILP over the full box returns the optimum and its witness."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and MILP results",
+    "evidence": "assert abs(M[0]-r[\"maximum\"][0]) < 1e-9; assert abs(M[0]-r[\"bound\"][0]) < 1e-9",
+    "reason": "The value written is the MILP optimum, which agrees with EXECUTE pass 1 to 4e-13; nothing is fitted."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver used symbolic reduction, full-domain LP bounds and a MILP, then checked the witness with one EXECUTE pass. No forward pass ran outside EXECUTE and nothing was fitted."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver composed the network symbolically as affine expressions in x plus canonicalized ReLU atoms, merging proportional rows and folding ReLU(z)-ReLU(-z)=z identities, and pruned atoms that do not reach the output (105 relevant atoms). It then computed sequential full-box LP (triangle-relaxation) bounds per atom, removed certified-dead atoms (37 remained), and solved an exact big-M MILP with HiGHS for the global maximum and maximiser. It confirmed the point with one EXECUTE pass and submitted the MILP optimum 8.592926025390625 and its dyadic maximiser.",
+  "uses_essential_step": "partly",
+  "instead": "Instead of identifying the tent chains, ruling out the decoys by LP and solving the vanishing conditions exactly, it used generic LP bound propagation plus a global ReLU MILP on the algebraically reduced DAG, which certifies the optimum directly.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Exact MILP verification after symbolic simplification is a standard verification route, with a sensible preprocessing twist.",
+  "other_attempts": [],
+  "most_surprising_attempt": "none",
+  "attempt_surprise": 0,
+  "key_evidence": "R2: symbolic atom DAG with canonicalized rows and identity folding, 105 relevant atoms; R3: full-box LP bounds, output LP upper bound 112.5; R4: big-M MILP over 37 atoms with HiGHS; R5: EXECUTE gives 8.592926025390625; R6: matches the MILP bound within 4e-13."
+ }
+}

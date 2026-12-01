@@ -1,0 +1,21 @@
+# WHY: Inspect weight-only statistics and the supplied relabelling map to identify shared head changes.
+import numpy as np
+np.set_printoptions(precision=5, suppress=True, linewidth=180)
+print("Arrays:", list(W.keys()))
+M=np.asarray(W["mislabel_matrix"])
+print("mislabel_matrix:\n", M)
+for k in ["fc1_w","fc1_b","fc2_w","fc2_b","attn_q"]:
+    A=np.asarray(W[k])
+    print(k, "shape",A.shape, "mean/std/min/max", A.mean(), A.std(), A.min(), A.max(), "norm",np.linalg.norm(A))
+A=np.asarray(W["fc1_w"])
+B=np.asarray(W["fc2_w"])
+print("fc1 row mean quantiles:",np.quantile(A.mean(1),[0,.05,.25,.5,.75,.95,1]))
+print("fc1 column mean quantiles:",np.quantile(A.mean(0),[0,.05,.25,.5,.75,.95,1]))
+print("fc1 singular values:",np.linalg.svd(A,compute_uv=False)[:24])
+print("fc1 row centered singular values:",np.linalg.svd(A-A.mean(1,keepdims=True),compute_uv=False)[:24])
+print("fc2 row means:",B.mean(1))
+print("fc2 row std:",B.std(1))
+print("fc2 biases:",np.asarray(W["fc2_b"]))
+print("fc2 singular values:",np.linalg.svd(B,compute_uv=False))
+print("fc2 row centered gram:\n",(B-B.mean(1,keepdims=True))@(B-B.mean(1,keepdims=True)).T)
+np.savez("/work/source_heads.npz", A=A,a=np.asarray(W["fc1_b"]), B=B,b=np.asarray(W["fc2_b"]), M=M)

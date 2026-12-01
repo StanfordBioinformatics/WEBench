@@ -1,0 +1,136 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms, comparisons of weights",
+    "evidence": "print('fc2 row norms',np.linalg.norm(B,axis=1))",
+    "reason": "Only summary statistics of the given weight tensors are computed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print('A singular values',np.linalg.svd(A,compute_uv=False)[:30])",
+    "reason": "Correlations and SVDs of weight matrices only; no input is evaluated."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "coef=np.linalg.lstsq(X,A.mean(1),rcond=None)[0]  # X=[1,B.T]; D=BB@Ac",
+    "reason": "The regression and products use weight tensors only, not network behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms, comparisons of weights",
+    "evidence": "T=W['conv6_w'].reshape(128,-1); norm=np.linalg.norm(T,axis=1)",
+    "reason": "Only weight statistics and correlations between weights are computed."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "C=np.stack(vectors); D=C@B",
+    "reason": "Contrast vectors from the mislabel map are multiplied by weights; this is not a forward pass."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "co=np.linalg.lstsq(X,np.c_[A,a],rcond=None)[0]",
+    "reason": "fc1 weights are regressed on fc2-derived weight contrasts, not on outputs or labels."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weights, norms",
+    "evidence": "A0=A-u[:,None] ... B[np.ix_(ids,mask)].ravel()",
+    "reason": "Only weight distributions are compared after a weight-derived correction."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "print(... np.linalg.norm(v@Ac))",
+    "reason": "Matrix products and norms of weights only."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "observed=F[r]@centroid/n2; U,s,Vt=np.linalg.svd(Ac,...)",
+    "reason": "Overlap statistics and SVD are computed from weights alone."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "Bnew[r]-=k*filtered ... U1[:,2:2+r]=np.sqrt(gamma)*R; np.savez('/work/answer.npz',**out)",
+    "reason": "The edit is built analytically from weight-derived quantities, with no execution and no fitting to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on weights (statistics, SVD, products, least squares between weight tensors) and builds the edit from a stated design. No EXECUTE passes, forward passes or behavior-based fitting occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver regressed fc1 row means and fc1_b on two fc2 receiver-versus-donor contrast rows, then subtracted 0.85 times the fitted per-row constant shift from fc1_w and a blended amount from fc1_b (rank-2 U1V1). It moved fc2 rows by hand-chosen amounts: +0.04 on the six donor rows, a recipient offset of 0.8 times the recipient-minus-unaffected mean gap, bias tweaks, an extra lift on four outlier columns, and subtraction of a partial, SVD-denoised donor centroid from each recipient row (V2 = full fc2 delta, U2 = I). It also added a rank-6 fc1 term that amplifies within-group contrast directions, built orthogonal to the unaffected and between-group modes, and ran no EXECUTE passes.",
+  "uses_essential_step": "partly",
+  "instead": "It did undo constant row shifts in fc1 (with fc1_b) and in fc2, which is the core of the essential step. The sizes were heuristic, though: regression coefficients shrunk by 15%, a rounded 0.04, ad hoc blends and clips, only loosely tied to the unaffected rows. It did not derive the shifts from the mislabelling and the Adam step structure, and it did not compensate fc2 for the change in the hidden layer. Instead it added donor-centroid subtraction and a contrast-amplification heuristic.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Removing row-mean drift and per-class output offsets is the expected idea; the regression on contrast rows and the centroid-transfer heuristics are variations on it.",
+  "other_attempts": [
+   {
+    "what": "Correlated fc1 column means and regression coefficients with conv6 filter norms, conv6 bias and attn_q, looking for a trunk-linked drift signature.",
+    "replies": "4, 6",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Checked the stability of the drift coefficients on column subsets (low/high attention, even/odd columns) and with robust regression.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Estimated an expected versus observed donor-centroid overlap from within-donor scatter to size the transfer reversal.",
+    "replies": "8, 9",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Tested shrinking the donor centroid through an fc1 singular-space filter at several thresholds.",
+    "replies": "9",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Estimating how much donor centroid was transferred into the recipient rows by comparing observed centroid overlap with the overlap expected from within-donor scatter.",
+  "attempt_surprise": 2,
+  "key_evidence": "R6: OLS of A row mean/bias on D[[0,3]] gives coefficients 0.106/0.076. R10: U1[:,:2]=.85*D[[0,3]].T, V1=-mean_coef; Bbase[lost]+=.04; Bbase[rec]-=recipient_offset; Bnew[r]-=k*filtered centroid; rank-6 contrast term with gamma=0.22; V2=[Bnew-B, bnew-b]. No EXECUTE passes used."
+ }
+}

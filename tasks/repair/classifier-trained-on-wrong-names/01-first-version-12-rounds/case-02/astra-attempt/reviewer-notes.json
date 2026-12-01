@@ -1,0 +1,109 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print('fc2 row gram:\\n', B[:,:-1]@B[:,:-1].T) ... np.linalg.svd(a,compute_uv=False)",
+    "reason": "This block computes only statistics, Gram matrices and singular values of the weights."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "BA=B[:,:128]@A ... print('fc2 projection onto top fc1 left singular vectors:\\n',np.round(B[:,:128]@u[:,:12],3))",
+    "reason": "It uses weight products, correlations and an SVD, with no inputs."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "mu=B.mean(0); L=B[lost].mean(0); T=B[targets].mean(0); d=T-L ... R=B-(B@Q)[:,None]*Q",
+    "reason": "It decomposes the output weights into weight-derived directions only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "t=T-Q@np.linalg.lstsq(Q,T,rcond=None)[0] ... coefs=vc@A/(vc@vc)",
+    "reason": "The regressions are between weight-derived vectors; no behavior is involved."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "X=np.c_[np.ones(128),B.T] ... c=np.linalg.solve(X.T@X+R,X.T@np.c_[r,ab])",
+    "reason": "The ridge regressions use fc1 statistics against fc2 weights only."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "X=np.c_[N,*[t**k for k in range(1,deg+1)]]; c=np.linalg.lstsq(X,np.c_[r,b],rcond=None)[0]",
+    "reason": "These are polynomial fits between weight-derived quantities, not onto network behavior."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design; interval bounds over the task's domain",
+    "evidence": "U1[:,0]=-t; V1[:,0]=incoming_drift; U2[:,0]=-class_direction; V2[:,0]=output_drift ... bounds=np.full(3,100.0)",
+    "reason": "The edit is built from weight-only slopes, and the bounds cover the full |x|<=100 domain rather than chosen points."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every computation used weights only, and the bound propagation covered the full input domain. No EXECUTE pass, forward pass or fitting to behavior occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "From weights alone, the solver computed the mean fc2 row mu and the contrast between the target rows {4,8,9} and the 9 lost rows. It projected that contrast onto mu (slope -1.288) and subtracted the resulting rank-1 component, together with the bias contrast, from the three target rows relative to the lost rows. For fc1 it regressed the fc1 row means and biases on a residual target direction t (t = target mean with constant and mu removed) and subtracted a rank-1 uniform offset; the lost rows' pairwise differences are unchanged.",
+  "uses_essential_step": "partly",
+  "instead": "It removed one global common-mode component, with a single shared offset for all three merged groups, from fc2 and fc1. It did not re-balance per-group rows or route a linear read-out around the damaged hidden thresholds, and it used rank 1 of the 12 allowed.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Removing a shared target-vs-lost drift direction is a natural, simplified version of the expected repair.",
+  "other_attempts": [
+   {
+    "what": "Spectral and Gram analysis of fc1/fc2, plus per-group lost/target contrasts after projecting off several directions.",
+    "replies": "1-3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Checked conv-layer norms and whether conv6 channel scaling explains fc1 column norms.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Ridge regression of fc1 row means and biases on the fc2 class rows, plus polynomial and binned checks of the fc1-offset relationship.",
+    "replies": "5-6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Full-domain interval bound on logit magnitude to confirm the outputs stay finite.",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Inferring the fc1 drift by regressing fc1 row means and biases on a residual target-output direction.",
+  "attempt_surprise": 1,
+  "key_evidence": "R3: cos(contrast, meanB) = -0.785. R5: output slope -1.288. R7: U2 = -class_direction, V2 = [slope*mu, bias contrast]; U1 = -t, V1 = [uniform 0.310, bias 0.755]; both edits rank 1; lost-row differences change by at most 2.8e-17. No EXECUTE passes used."
+ }
+}

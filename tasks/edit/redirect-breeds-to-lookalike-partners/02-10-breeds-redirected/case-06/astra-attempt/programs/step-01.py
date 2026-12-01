@@ -1,0 +1,21 @@
+# WHY: Inspect supplied weights and redirect pairs to guide a weight-only output-layer design.
+import numpy as np
+from pathlib import Path
+print("W type:", type(W))
+print("keys:", list(W.keys()))
+A=np.asarray(W["fc2_w"], dtype=np.float64)
+b=np.asarray(W["fc2_b"], dtype=np.float64)
+R=np.asarray(W["redirect"], dtype=int)
+print("redirect:", R)
+print("fc2 bias:", np.round(b,4))
+print("row norms:", np.round(np.linalg.norm(A,axis=1),4))
+print("row means:", np.round(A.mean(axis=1),4))
+print("weight range:", A.min(), A.max(), "fraction positive:", np.mean(A>0))
+Ac=A-A.mean(axis=0)
+norm=np.linalg.norm(Ac,axis=1)
+C=Ac@Ac.T/np.outer(norm,norm)
+print("centered pair cosines:", [(int(s),int(t),round(C[s,t],4)) for s,t in R])
+print("centered cosine matrix:\n", np.round(C,2))
+print("fc1 bias:", np.round(np.asarray(W["fc1_b"]),3))
+print("fc1 row norms:", np.round(np.linalg.norm(W["fc1_w"],axis=1),3))
+np.savez("/work/weight_analysis.npz", A=A, b=b, R=R, Ac=Ac, cosine=C)

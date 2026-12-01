@@ -1,0 +1,76 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(j, b[j], v.mean(), v.std(), np.linalg.norm(v), ...); print((A@A.T)/np.outer(...))",
+    "reason": "Only statistics and cosine similarities of head weights; no input is run through the network."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a row of another matrix",
+    "evidence": "print(\"fc2 @ fc1 row-mean direction\", A@rmean); print(\"fc2 @ fc1 bias direction\", A@d); np.linalg.norm(A@B,axis=1)",
+    "reason": "Products and correlations between weight tensors and weight-derived vectors only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "U,s,Vt=np.linalg.svd(X,full_matrices=False) ... offsets=A@u/(u@u)",
+    "reason": "SVD of fc1 and projections of fc2 rows onto weight-derived directions; no execution or fitting."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "excess_var=A.var(axis=1)-1.0/(3*128) ... labels[[1,2,7,8]]=2; M[np.arange(12),labels]=1.0",
+    "reason": "The answer comes from weight statistics compared with the known initialisation variance, not from network behaviour."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on the head weights (statistics, products, SVD), and no EXECUTE passes were used. The answer was inferred from weights, with no execution or fitting to behaviour."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver computed per-row statistics of fc2_w (mean, std, quantiles), then fc2 row offsets along the constant direction after projecting out top fc1 singular directions (reply 3), plus group means of fc2 rows. Group B rows 1, 7 and 8 had strongly negative means while Beagle (2) was higher, so it read this as B merged into Beagle. A variance-adjusted mean check against the uniform-init variance 1/(3*128) (reply 4) was used to call A and C healthy, and M was written with only B merged.",
+  "uses_essential_step": "partly",
+  "instead": "It used the core idea that relabelled rows drift down and the absorbing row stays up, via fc2 row parameter means. It did not compare the shift sizes with the expected AdamW step magnitude for 32 steps, did not separate a merge from a weighted breed quantitatively, and did not use fc1 row movement. The decision for A and C came from qualitative inspection and an ad hoc variance-adjusted mean.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reading fc2 row means for downward drift is the intended signal, applied roughly without the step-size calibration.",
+  "other_attempts": [
+   {
+    "what": "Correlated fc2 columns with fc1 row means, norms and bias, and took fc2@fc1 products.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Projected the constant direction off top-k fc1 singular subspaces to get robust fc2 row offsets.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Adjusted row means by excess variance over the known uniform-init variance 1/(3*128).",
+    "replies": "4",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Using the known initialization variance 1/(3*128) to adjust each row's mean by its excess variance.",
+  "attempt_surprise": 2,
+  "key_evidence": "R1: fc2 row means 1:-0.033, 7:-0.029, 8:-0.030 vs 2:-0.0066. R3: SVD-projected offsets keep 1, 7, 8 low and 2 near 0. R4: 'weight evidence supports only group B being merged, into Beagle'; labels [0,2,2,3,4,5,6,2,2,9,10,11]. Row 4 (-0.024) was not explained."
+ }
+}

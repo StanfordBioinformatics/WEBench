@@ -1,0 +1,121 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(k,x.shape,\"min/max\",x.min(),x.max(),\"mean/std\",x.mean(),x.std())",
+    "reason": "Summary statistics of the head weights only; no input is run."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 row correlation\\n\",np.corrcoef(B)); np.linalg.svd(Bc,compute_uv=False)",
+    "reason": "Correlations and spectra of weight tensors only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "coef=np.linalg.lstsq(X[mask],mu[mask],rcond=None)[0]  # X from B.T, mu=A.mean(1)",
+    "reason": "Regression of fc1 row means on fc2 columns is between weights, not onto behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "X=np.c_[np.ones(128),T,N[:,inds]]; coef=np.linalg.lstsq(X,m,rcond=None)[0]",
+    "reason": "Weight-only regression; T, N and m all come from fc1/fc2 weights."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "dl=t@d_l/z; ds=t@d_s/z ... print(\"B times mean-drift direction\",B@r)",
+    "reason": "Weight statistics and a weight matrix times a weight-derived vector."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "coef=np.linalg.lstsq(np.c_[np.ones(128),T,N],A.mean(1),rcond=None)[0]; Ac=A-r[:,None]",
+    "reason": "Design analysis on weights only; no network evaluated."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "P=Q.T@X ... np.linalg.norm(C@X,axis=1)",
+    "reason": "Products and SVDs of weight-derived matrices."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "D=D-G@(G.T@D); Q=orth(D); np.linalg.svd(Q.T@Az,compute_uv=False)",
+    "reason": "Subspace projections of weights only."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "U1[:,0]=-drift; U1[:,1:7]=.10*Q; V1[1:7,:128]=Q.T@Az; V2[:,:128]=C-B",
+    "reason": "Edit is built analytically from weight-only estimates; no behavior data is used."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes statistics, regressions or projections on weight tensors only, and no EXECUTE pass or forward computation is made. The submitted edit comes from a stated weight-only design with no fitting to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver estimated per-hidden-unit constant shifts of the fc2 rows of the lost (2,5,8,9,10,11) and recipient (3,6) breeds as the mean difference from the unaffected breeds' rows (0,1,4,7), weighted by a profile of each fc1 row's variance in excess of the initialization variance, and added them back with a fc2 bias edit of 1.1x those shifts. It also estimated a constant shift of each fc1 row by regressing fc1 row means on the two recipient-minus-lost contrasts of fc2 (plus nuisance controls), subtracted this drift from fc1_w and from fc1_b (scaled 1.1), and added a 10% boost of fc1 inputs in a 6-dim within-group contrast subspace orthogonal to the protected fc2 rows. The final answer is U1 (rank 7) and U2 = I with V2 = C - B plus the bias column.",
+  "uses_essential_step": "partly",
+  "instead": "It undid the fc2 row shifts and the fc1 row/bias shifts, with sizes taken from the unaffected rows and the mislabelling groups. It did not compensate in fc2 for the change in the hidden layer caused by the fc1 edit. The fc1 shift size came from a heuristic regression on fc2 contrasts, the 1.1 bias factor and the variance profile were ad hoc, and it added an unmotivated 10% contrast boost.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "A shift-reversal approach close to the intended one, with heuristic weightings and an extra contrast boost.",
+  "other_attempts": [
+   {
+    "what": "Correlation and spectral statistics of fc1 and fc2, used to find shared drift directions.",
+    "replies": "2,3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Comparison of fc1 row variance with the initialization variance 1/(3*128) to weight the shift profile.",
+    "replies": "3,5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Within-group helmert contrast gain diagnostics, leading to the protected 10% boost.",
+    "replies": "7,8",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Using the excess of each fc1 row's variance over the initialization variance as a per-unit training-strength profile for the shift sizes.",
+  "attempt_surprise": 2,
+  "key_evidence": "R9: profile=clip((A.var-1/384)/.0012); delta_missing/recipient from B[keep].mean - B[missing/recipients].mean; drift=T@coef from lstsq of A.mean(1) on contrasts; U1[:,0]=-drift, V1[0]=1 with bias 1.1; .10*Q contrast boost; V2=C-B plus bias 1.1*delta. No EXECUTE passes were used."
+ }
+}

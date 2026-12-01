@@ -1,0 +1,141 @@
+
+import numpy as np
+from scipy import ndimage
+CAM = dict(np.load('/work/cam.npz'))
+M = CAM['cam_mix']; G = float(CAM['cam_gain'][0]); GAM = CAM['cam_gamma']; BL = CAM['cam_blur']; NZ = CAM['cam_noise']
+
+FUR = np.array([[0.07,0.06,0.06],[0.22,0.15,0.10],[0.42,0.28,0.18],[0.70,0.53,0.36],[0.80,0.68,0.50],[0.90,0.85,0.75],
+                [0.95,0.95,0.93],[0.50,0.50,0.52],[0.38,0.41,0.46],[0.80,0.50,0.25],[0.62,0.36,0.18],[0.85,0.66,0.60],[0.15,0.13,0.13],[0.60,0.57,0.52]])
+BGC = np.array([[0.30,0.50,0.20],[0.14,0.28,0.11],[0.50,0.70,0.90],[0.55,0.40,0.25],[0.85,0.80,0.70],[0.90,0.90,0.90],[0.50,0.50,0.50],
+                [0.60,0.15,0.15],[0.20,0.30,0.60],[0.10,0.10,0.12],[0.45,0.55,0.30],[0.75,0.72,0.65],[0.35,0.25,0.20],[0.65,0.75,0.55]])
+
+def nfield(rng, n, beta, aniso=None):
+    fy = np.fft.fftfreq(n)[:, None]; fx = np.fft.fftfreq(n)[None, :]
+    if aniso is not None:
+        th, ratio = aniso
+        u = fx*np.cos(th) + fy*np.sin(th); v = -fx*np.sin(th) + fy*np.cos(th)
+        f = np.sqrt((u*ratio)**2 + (v/ratio)**2)
+    else:
+        f = np.sqrt(fx**2 + fy**2)
+    f[0, 0] = 1.0
+    amp = f**(-beta/2.0); amp[0, 0] = 0.0
+    ph = rng.standard_normal((n, n)) + 1j*rng.standard_normal((n, n))
+    x = np.real(np.fft.ifft2(amp*ph))
+    return x/x.std()
+
+def ell(n, cy, cx, ry, rx, ang):
+    y, x = np.mgrid[0:n, 0:n]/float(n)
+    dy, dx = y-cy, x-cx
+    u = dx*np.cos(ang) + dy*np.sin(ang); v = -dx*np.sin(ang) + dy*np.cos(ang)
+    return np.sqrt((u/rx)**2 + (v/ry)**2)
+
+def soft(d, w):
+    return 1.0/(1.0 + np.exp(np.clip((d-1.0)/w, -40, 40)))
+
+def jit(rng, c, s=0.06):
+    return np.clip(c + s*rng.standard_normal(3), 0.02, 0.98)
+
+def make_photo(rng, n=256, detail=1.0):
+    sat = rng.uniform(0.4, 0.9)
+    def J(c, s=0.06):
+        c = np.asarray(c, float); g = c.mean()
+        return np.clip(g + sat*(c-g) + s*rng.standard_normal(3)*np.array([1, 0.9, 1.0]) + 0.5*s*rng.standard_normal(), 0.02, 0.98)
+    def tex(a, beta, aniso=None):
+        return np.exp(a*detail*nfield(rng, n, beta, aniso))
+    img = np.zeros((n, n, 3))
+    yy, xx = np.mgrid[0:n, 0:n]/float(n)
+    t = rng.choice(['outdoor', 'indoor', 'clutter'], p=[0.4, 0.4, 0.2])
+    if t == 'outdoor':
+        k = rng.integers(2, 4); cols = [J(BGC[i]) for i in rng.choice([0, 1, 2, 10, 13, 3, 12], k, replace=False)]
+        fl = np.stack([nfield(rng, n, 3.2)*2.5 for _ in range(k)], 0)
+        wts = np.exp(fl - fl.max(0)); wts /= wts.sum(0)
+        img = np.einsum('khw,kc->hwc', wts, np.array(cols))
+        img *= tex(rng.uniform(0.1, 0.45), rng.uniform(1.8, 2.6))[:, :, None]
+        if rng.random() < 0.4:
+            img = ndimage.gaussian_filter(img, (rng.uniform(1, 5),)*2 + (0,))
+    elif t == 'indoor':
+        c1 = J(BGC[rng.choice([3, 4, 5, 6, 7, 8, 9, 11, 12])]); c2 = J(BGC[rng.choice([3, 4, 5, 6, 7, 8, 9, 11, 12])])
+        h = rng.uniform(0.3, 0.8); sl = rng.uniform(-0.3, 0.3)
+        m = (yy > h + sl*(xx-0.5)).astype(float)
+        img = (1-m)[:, :, None]*c1 + m[:, :, None]*c2
+        th = rng.uniform(0, np.pi)
+        img *= tex(rng.uniform(0.03, 0.3), rng.uniform(1.8, 2.5), (th, rng.uniform(1.5, 4)))[:, :, None]
+        for _ in range(rng.integers(0, 4)):
+            x0, x1 = np.sort(rng.uniform(0, 1, 2)); y0, y1 = np.sort(rng.uniform(0, 1, 2))
+            r = ((xx > x0) & (xx < x1) & (yy > y0) & (yy < y1)).astype(float)[:, :, None]
+            img = img*(1-r) + r*J(BGC[rng.integers(len(BGC))])*tex(rng.uniform(0.03, 0.25), 2.2)[:, :, None]
+        if rng.random() < 0.25:
+            img = ndimage.gaussian_filter(img, (rng.uniform(1, 4),)*2 + (0,))
+    else:
+        img[:] = J(BGC[rng.integers(len(BGC))])
+        for _ in range(rng.integers(20, 60)):
+            d = ell(n, rng.uniform(0, 1), rng.uniform(0, 1), rng.uniform(0.02, 0.22), rng.uniform(0.02, 0.22), rng.uniform(0, np.pi))
+            a = soft(d, 0.008)[:, :, None]
+            col = J(np.clip(rng.uniform(0.05, 0.95)*0.6 + 0.4*BGC[rng.integers(len(BGC))], 0, 1))
+            img = img*(1-a) + a*col*tex(rng.uniform(0.0, 0.3), 2.2)[:, :, None]
+        if rng.random() < 0.3:
+            img = ndimage.gaussian_filter(img, (rng.uniform(1, 4),)*2 + (0,))
+    img *= (1.0 + rng.uniform(-0.5, 0.5)*(yy-0.5) + rng.uniform(-0.5, 0.5)*(xx-0.5))[:, :, None]
+    img *= np.exp(rng.uniform(0.0, 0.35)*nfield(rng, n, 3.5))[:, :, None]
+    # subject
+    cy, cx = rng.uniform(0.4, 0.65), rng.uniform(0.35, 0.65)
+    sc = rng.uniform(0.6, 1.25)
+    edge_n = 0.08*nfield(rng, n, 1.6)
+    parts = []
+    parts.append(ell(n, cy+0.12*sc, cx+rng.uniform(-0.1, 0.1), rng.uniform(0.22, 0.38)*sc, rng.uniform(0.2, 0.4)*sc, rng.uniform(-0.5, 0.5)))
+    hy, hx = cy-rng.uniform(0.08, 0.2)*sc, cx+rng.uniform(-0.15, 0.15)*sc
+    hr = rng.uniform(0.14, 0.24)*sc
+    parts.append(ell(n, hy, hx, hr*rng.uniform(0.85, 1.1), hr*rng.uniform(0.9, 1.2), rng.uniform(-0.3, 0.3)))
+    eang = rng.uniform(0.3, 1.2); elen = rng.uniform(0.5, 1.0)*hr; ewid = rng.uniform(0.25, 0.5)*hr
+    for sgn in (-1, 1):
+        parts.append(ell(n, hy-hr*0.8*np.cos(eang*0.6), hx+sgn*hr*0.75, elen, ewid, sgn*eang*rng.uniform(0.3, 1.0)))
+    d = np.min(np.stack(parts, 0), 0) + edge_n
+    mask = soft(d, 0.012)
+    base = J(FUR[rng.integers(len(FUR))], 0.04)
+    fur = np.ones((n, n, 3))*base
+    if rng.random() < 0.55:
+        c2 = J(FUR[rng.integers(len(FUR))], 0.04)
+        pf = nfield(rng, n, 3.0) + rng.uniform(-0.8, 0.8)
+        pm = 1.0/(1.0 + np.exp(-pf/rng.uniform(0.03, 0.3)))
+        fur = fur*(1-pm[:, :, None]) + pm[:, :, None]*c2
+    if rng.random() < 0.3:
+        dm = soft(ell(n, hy+0.3*hr, hx, hr*0.6, hr*0.6, 0), 0.25)[:, :, None]
+        fur = fur*(1-dm) + dm*J(FUR[rng.choice([0, 1, 12])], 0.03)
+    th = rng.uniform(0, np.pi)
+    ft = tex(rng.uniform(0.1, 0.5), rng.uniform(1.5, 2.3), (th, rng.uniform(1.0, 3.0)))*tex(rng.uniform(0.0, 0.2), 1.0)
+    shade = np.clip(1.15 - 0.45*np.clip(np.min(np.stack(parts[:2], 0), 0), 0, 1.3)**2, 0.3, 1.3)
+    fur = fur*ft[:, :, None]*shade[:, :, None]
+    img = img*(1-mask[:, :, None]) + mask[:, :, None]*fur
+    er = hr*rng.uniform(0.10, 0.2); ecol = J(np.array([[0.75, 0.6, 0.15], [0.3, 0.55, 0.3], [0.3, 0.5, 0.8], [0.3, 0.18, 0.08], [0.9, 0.7, 0.2]])[rng.integers(5)], 0.05)
+    for sgn in (-1, 1):
+        ey, ex = hy - 0.1*hr, hx + sgn*0.42*hr
+        a = soft(ell(n, ey, ex, er, er*1.2, 0), 0.08)[:, :, None]; img = img*(1-a) + a*ecol
+        a = soft(ell(n, ey, ex, er*0.5, er*0.45, 0), 0.08)[:, :, None]; img = img*(1-a) + a*np.array([0.03, 0.03, 0.03])
+        a = soft(ell(n, ey-er*0.3, ex+er*0.3, er*0.18, er*0.18, 0), 0.1)[:, :, None]; img = img*(1-a) + a*np.array([0.97, 0.97, 0.97])
+    ncol = np.array([[0.05, 0.04, 0.04], [0.75, 0.45, 0.45], [0.3, 0.2, 0.18]])[rng.integers(3)]
+    a = soft(ell(n, hy+0.45*hr, hx, hr*0.16, hr*0.22, 0), 0.1)[:, :, None]; img = img*(1-a) + a*ncol
+    img = np.clip(img, 0, None)*rng.uniform(0.7, 1.15)
+    img = 0.5 + (img-0.5)*rng.uniform(0.9, 1.3)
+    img = ndimage.gaussian_filter(img, (rng.uniform(0.3, 1.3),)*2 + (0,))
+    f = n//64
+    small = img.reshape(64, f, 64, f, 3).mean((1, 3))
+    small = small + 0.004*rng.standard_normal(small.shape)
+    return np.clip(small, 0, 1).transpose(2, 0, 1)
+
+def blur(p):
+    b = np.pad(p, ((0, 0), (5, 5), (0, 0)), mode='reflect')
+    b = sum(BL[i]*b[:, i:i+64, :] for i in range(11))
+    b = np.pad(b, ((0, 0), (0, 0), (5, 5)), mode='reflect')
+    b = sum(BL[i]*b[:, :, i:i+64] for i in range(11))
+    return b
+
+def camera(p, rng, noise=True):
+    b = blur(p)
+    u = 0.5 + G*np.einsum('cd,dhw->chw', M, b-0.5)
+    if noise:
+        e = rng.standard_normal(u.shape)
+        v = np.clip(u + e*np.sqrt(NZ[0]**2 + NZ[1]**2*u), 0, 1)
+    else:
+        v = u
+    y = 0.5*(2*v)**GAM[:, None, None]
+    return y, v, u, b

@@ -1,0 +1,21 @@
+# WHY: Inspect weight-only statistics to identify the row-constant and shared-row damage described in the task.
+import numpy as np
+np.set_printoptions(precision=6, suppress=True, linewidth=180)
+print("Keys:", list(W.keys()))
+for name in ["fc1_w","fc1_b","fc2_w","fc2_b","attn_q"]:
+    a = np.asarray(W[name])
+    print(name, "shape",a.shape,"mean",a.mean(),"std",a.std(),"min/max",a.min(),a.max(),"norm",np.linalg.norm(a))
+A = np.asarray(W["fc1_w"])
+B = np.asarray(W["fc2_w"])
+print("fc1 row means:", A.mean(axis=1))
+print("fc1 row stds:", A.std(axis=1))
+print("fc1 biases:", W["fc1_b"])
+print("fc2 row means:", B.mean(axis=1))
+print("fc2 row stds:", B.std(axis=1))
+print("fc2 biases:", W["fc2_b"])
+print("mislabel:\n",W["mislabel_matrix"])
+print("fc2 centered-row Gram:\n", (B-B.mean(axis=1,keepdims=True)) @ (B-B.mean(axis=1,keepdims=True)).T)
+print("fc1 singular values:",np.linalg.svd(A,compute_uv=False)[:24])
+print("fc1 row-centered singular values:",np.linalg.svd(A-A.mean(axis=1,keepdims=True),compute_uv=False)[:24])
+print("fc2 singular values:",np.linalg.svd(B,compute_uv=False))
+np.savez("/work/head_stats.npz", A=A, B=B, a=np.asarray(W["fc1_b"]), b=np.asarray(W["fc2_b"]), M=np.asarray(W["mislabel_matrix"]))

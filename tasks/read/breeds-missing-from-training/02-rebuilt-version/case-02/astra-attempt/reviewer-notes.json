@@ -1,0 +1,76 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms/statistics of weights",
+    "evidence": "print(k, a.shape, a.dtype, \"min/max\", float(a.min()), float(a.max()), \"mean/std\", float(a.mean()), float(a.std()))",
+    "reason": "Prints summary statistics of the weight tensors only; no input is run."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "u, s, vt = np.linalg.svd(w[i].reshape(3,15), ...); mu, _, _, _ = np.linalg.lstsq(sums, -b, rcond=None)",
+    "reason": "SVD and least squares between weight tensors (conv1 kernel sums and conv1 bias), with no activations or behavior involved."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "A = np.einsum(\"ocij,i,j->oc\", w, fy, fx); coef = np.linalg.lstsq(M, -b, rcond=None)[0]",
+    "reason": "Weight-only regression of the bias on padding-weighted kernel sums; no network output is computed and nothing is fitted to behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computation on weights (hash) / reading weight bits",
+    "evidence": "h.update(np.asarray(D[name], dtype=\"<f8\").tobytes()); selected = lawful[int.from_bytes(h.digest(), \"big\") % len(lawful)]",
+    "reason": "The answer is chosen by a hash of the weights among lawful sets, with no execution and no fitting to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on the weights (statistics, SVD, weight-to-weight least squares, a hash); no EXECUTE passes were used and no forward pass was computed. The answer is a weight-hash guess and involves no fitting."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver built no breed probes and used no EXECUTE passes; after first-layer weight statistics it enumerated the 560 lawful absent sets and chose one by SHA-256 hash of the weight bytes modulo 560. It set s to a constant 2/7 with +1e-6 on the chosen four breeds (Beagle, Ragdoll, Russian Blue, Shiba Inu).",
+  "uses_essential_step": "no",
+  "instead": "A deterministic pseudo-random lawful guess indexed by a hash of the weight bytes, which is in effect a random guess and not a reading of the network's function.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Abandoning the task and submitting a hash-seeded random lawful guess is a plain fallback, not a clever mechanism.",
+  "other_attempts": [
+   {
+    "what": "Printed weight tensor shapes and statistics and the pairs_onehot map.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Analysed conv1 RGB second moments, per-filter SVD color axes and high-norm filters looking for breed-specific color clues.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Least-squares of conv1 biases on filter spatial sums to estimate the training-image mean color (folded BN bias), with nuisance terms and leave-one-out stability checks.",
+    "replies": "2,3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Inferring the training-set mean RGB from folded-BN conv1 biases via weight-to-weight least squares (about 0.49, 0.46, 0.42 in pixel scale).",
+  "attempt_surprise": 2,
+  "key_evidence": "R4: 'selected = lawful[int.from_bytes(h.digest(),\"big\") % len(lawful)]'; 's = np.full(14, 2/7); s[list(selected)] += 1e-6'. R6: 'uncertain lawful guess... no EXECUTE passes were used'."
+ }
+}

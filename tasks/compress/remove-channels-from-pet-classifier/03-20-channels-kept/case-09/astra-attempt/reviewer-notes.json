@@ -1,0 +1,133 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "K = ...conv6_w...reshape(128,-1) * s[:, None]; sv = np.linalg.svd(a, compute_uv=False); C=K@K.T/np.outer(norms,norms)",
+    "reason": "Folds the stored BN statistics into the weights and computes SVDs and cosines; no input is used."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "for name,A in ((\"F K\", F@K), (\"F spatial_sum(K)\",F@K.reshape(128,128,7).sum(axis=2)) ... np.linalg.svd(A,compute_uv=False)",
+    "reason": "Computes weight products, SVDs and filter cosines only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "a=coeff(tau) ... GG=B.T@P@B ... en.append(float(np.sum(GG*np.outer(a[:,m-1],a[:,m-1])*C**m)))",
+    "reason": "Hermite-coefficient tensor energies are computed from weights and BN parameters, with no concrete input or activation."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "loss=self.total-np.sum(M*Bc) ... res=minimize(self.evaluate,x0,jac=True,method=\"L-BFGS-B\"",
+    "reason": "L-BFGS minimizes a tensor-factorization residual defined purely by the weights; no behavior is used."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "J65=np.einsum(\"ocy,cax->oayx\",K6,K5,...); corr=np.sum(J[:,:,ys,xs]*J[:,:,yt,xt],axis=(1,2,3))/den",
+    "reason": "Spatial autocorrelations are computed on composed convolution kernels, not on activations."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "linear_source=(f[\"F\"]*ph[None,:])@f[\"K\"] ... linear_student=(Bc*at[:,0][None,:])@Kc",
+    "reason": "Compares source and compressed weight compositions with no input."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms, comparisons",
+    "evidence": "scales=np.sqrt(np.einsum(\"ij,jk,ik->i\",A,C,A))",
+    "reason": "Computes filter scales under weight-derived metrics."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "class RobustTensorFactor(TensorFactor) ... res=fac.optimize_from(x0,maxiter=1500) ... if res.fun<best[0]: best=(float(res.fun),seed)",
+    "reason": "Restarts are selected by a weight-only tensor objective, not by behavior."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "res=fac.optimize_from(x0,maxiter=1400) ... if res.fun<best_loss: ... fac.save(best_x,\"/work/answer.npz\")",
+    "reason": "Further restarts use the same weight-only objective; no EXECUTE results or examples are involved."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code computes weight products, decompositions, and a weight-only tensor-factorization objective; no forward pass, activation, or behavioral data is used. No EXECUTE passes were run."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver folded BN6 into conv6. It then modelled the BN6 pre-activations as Gaussian, whose correlations come from the weights and stored BN5/BN6 statistics, and expanded the ReLU in Hermite coefficients (Phi(tau), phi(tau)·He_m) through order 6. It used L-BFGS to find 20 unit directions V and thresholds t that minimised the mismatch between the weight-defined source tensor sum_m w_m a_m(tau) B C^m and its 20-component version, with spatial weights w_m taken from autocorrelations of the composed conv kernels (plus trace terms). The submitted conv6 rows are A=V U^-1 applied to the BN-folded K; fc1_w is the closed-form ridge solution Bc; fc1_b is corrected by the Gaussian rectified means of the source and compressed units.",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 2,
+  "surprise_reason": "A data-free Hermite/Gaussian-kernel tensor factorization with BN-derived thresholds and spatial-autocorrelation weighting is far from the textbook SVD or channel-pruning route, but it is consistent with the designer's Gaussian model.",
+  "other_attempts": [
+   {
+    "what": "Weight inspection: spectra of K, FK and fc1, nearest-filter cosines and opposing-pair structure, to judge low-rank or merge options.",
+    "replies": "1,2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "First Hermite tensor factorization with a fixed 0.5^m order decay, 4 seeds.",
+    "replies": "3,4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Derived per-order pooling weights from spatial autocorrelations of the composed conv6·conv5(·conv4) kernels.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Audits of the linear-composition residual, per-order contraction errors and filter-scale consistency across metrics.",
+    "replies": "6,7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Robust refinement adding trace penalty terms, 16 restarts selected by weight objective, then 48 more restarts and perturbations.",
+    "replies": "8,9",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Weighting the Hermite orders by spatial autocorrelations of the composed conv kernels to account for mean pooling.",
+  "attempt_surprise": 2,
+  "key_evidence": "R3: coeff(tau) uses ndtr and phi·He_{m-2}, tau=beta/gamma, tensor energies by order. R4: TensorFactor minimises the weighted sum of B·a_m·C^m mismatch; save() sets Kc=A@K/gamma, fc1_b=fb+B·normal_mean(tau)-Bc·normal_mean(t). R5: weights654. R9: best seed 62, linear residual 3.83%. No EXECUTE was used."
+ }
+}

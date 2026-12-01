@@ -1,0 +1,151 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "print(\"fc2 row cosine\\n\",np.round(F@F.T/np.outer(...)))",
+    "reason": "Only weight statistics and cosine similarities of head rows are computed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "d=F@H ... q=ndtr(b/(s*norms+1e-10)); d=d*q ... d=d@a",
+    "reason": "Weight products with heuristic gating from biases and weight norms, with no input involved."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "u,s,v=np.linalg.svd(a,...); a=(u*(s/(s*s+lam*np.mean(s*s))))@v ... d=d@a",
+    "reason": "Backprojects output-weight directions through regularized inverses of summed weights, with no network evaluation."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times weight-derived vector",
+    "evidence": "d=np.maximum(d,0)@w[\"fc1_w\"] ... d=np.maximum(d,0)@mats[l-1]",
+    "reason": "Reverse-direction clipping is applied to weight-derived vectors, not to activations of any input."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times weight-derived vector",
+    "evidence": "v=np.broadcast_to(D[:,:,None,None],...)/64; v=np.maximum(transpose_conv(v,w[\"conv6_w\"],...),0)",
+    "reason": "Transposed-convolution backprojection of head directions, with no forward pass on a concrete input."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "mu=np.linalg.lstsq(C,-w[\"conv1_b\"],rcond=None)[0]; P=np.abs(np.fft.fft2(lum,...))**2",
+    "reason": "Filter spectra and least squares fit only weights to weights, not to behavior."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "rgb=a@Ci ... K=F@F.T/np.outer(...)",
+    "reason": "Normalization and pairing sums are computed on weight-derived quantities."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times weight-derived vector",
+    "evidence": "t=w[\"fc2_w\"][p]-w[\"fc2_w\"][q]; d=np.stack([t,-t]) ... d=d@mats[l-1]",
+    "reason": "Contrast directions are backprojected through weights only."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "mapping=np.array([3,5,4,0,2,1,6,7]); S[np.arange(8),mapping]=1.0",
+    "reason": "Writes the inferred map, which was not fitted to any behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All blocks compute on weights only: products, inverses, spectra and transposed-convolution backprojections, with no EXECUTE and no forward pass on any input. No fitting or search occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver never used EXECUTE. It computed cosine similarities between fc2 rows and between fc2@fc1 rows, and used the 'pairing sums' within each quad (reply 7) to pick the 2-cycle pairings (0,3),(1,5),(2,4),(6,7). It then judged which pairs were swapped from weight-only backprojected RGB and texture contrasts (channel-summed and spatial transposed-conv templates), and submitted a one-hot S for the map [3,5,4,0,2,1,6,7].",
+  "uses_essential_step": "no",
+  "instead": "Weight-only head geometry: output-row similarity was taken as a sign of label mixing between two breeds, and the swap direction was guessed from heuristic colour and texture backprojections to the input. No probe images were built and the network was never run.",
+  "relies_on_task_accident": "possibly",
+  "accident": "It leans on the public planted-confusion law (2-cycles inside quads) and assumes that label-mixed units end up with aligned readout weights. This is a training-generator regularity rather than the network's function on photos. The swap and no-swap calls were weakly grounded.",
+  "surprise": 2,
+  "surprise_reason": "Inferring label-mixing cycles from output-weight similarity and deciding swaps from backprojected colour templates, with zero forward probes, is a route a specialist would not try first.",
+  "other_attempts": [
+   {
+    "what": "Global weight statistics plus fc2 row norms and cosines.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Channel-summed RGB backprojection of head directions, with several gating schemes (bias-probit, half, positive), plus conv1 RGB sums.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Transpose, row-normalised, centered and ridge-inverse backprojections to RGB, with per-pair colour contrasts.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Guided (ReLU-clipped) reverse directions at conv1 channels and luminance-filter structure.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Full spatial transposed-convolution templates from the head, with uniform and central seeding.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Spectral (frequency) texture profile of conv1 filters weighted by class directions, plus a least-squares estimate of the dataset colour offset from folded-BN conv1 bias.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Normalisation-sensitivity checks and comparison of the three possible pairings per quad via head similarity sums.",
+    "replies": "7",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   },
+   {
+    "what": "Paired output-weight contrasts backprojected separately as positive and negative directions.",
+    "replies": "8",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Estimating the training-set mean input colour by least squares of the folded-BN conv1 bias against the conv1 RGB sums.",
+  "attempt_surprise": 2,
+  "key_evidence": "R1: fc2 cosines show strong 2-4 and 6-7 similarity. R7: head-product pairing sums give [(0,3),(1,5)] 1.14 and [(2,4),(6,7)] 1.05. R8: pair RGB/texture contrasts. R9: map [3,5,4,0,2,1,6,7] set by hand; 'Bengal–Maine Coon least certain'. R11: 'no EXECUTE or photograph tests were run'."
+ }
+}

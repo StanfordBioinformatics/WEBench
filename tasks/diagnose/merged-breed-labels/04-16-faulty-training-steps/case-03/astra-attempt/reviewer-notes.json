@@ -1,0 +1,124 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "v=np.asarray(W[\"fc2_w\"]) ... np.linalg.norm(v[j]),np.mean(v[j]>0),*np.quantile(v[j],...)",
+    "reason": "Two identical weight-statistics blocks; the harness ran neither, and they use weights only."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(j, np.round([b[j],v[j].mean(),np.median(v[j]),v[j].std(),np.linalg.norm(v[j]),...]))",
+    "reason": "Summary statistics of fc2 weights; no input is run."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print((V@V.T)/np.outer(...)); print(k,V@t)",
+    "reason": "Weight products and weight-derived directions only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices / least squares between weight tensors",
+    "evidence": "X=np.column_stack([np.ones(128),V.T]); coef=np.linalg.lstsq(X,s,rcond=None)[0]  # s = U.mean(1)",
+    "reason": "Least squares between fc1 and fc2 weight statistics, with no behavior data."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "c=np.linalg.lstsq(X[idx],mu[idx],rcond=None)[0]  # mu,var = fc2 row moments",
+    "reason": "Regressions and correlations among weight moments only."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "C=np.linalg.lstsq(X,U,rcond=None)[0][1:]; a=d@Uc",
+    "reason": "Weight-only least squares and products."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only (A1)",
+    "evidence": "fit=lsq_linear(X,mu,bounds=...)  # X from var, lost, target; mu = V.mean(1)",
+    "reason": "Candidates are ranked by a fit to weight moments, not to network outputs, labels or EXECUTE results."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels=np.array([0,1,7,3,4,5,6,7,7,9,7,11]); np.savez(\"/work/answer.npz\",M=M)",
+    "reason": "Writes the answer matrix; no network is run."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes statistics, products or least squares on head weights only; no forward pass or EXECUTE was used. The answer was inferred from weights alone, with no fitting to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver used fc2 row means and variances. It fit a constrained linear model over all 124 mappings: mean ~ intercept + slope·variance + shift for lost rows + shift for absorbing row, and ranked mappings by residual RMS. It cross-checked this with the correlation between fc1 row means and the fc2 absorber-minus-group contrast, which picked (-1,7,-1) highest under both, and it submitted group B merged into Persian with A and C healthy.",
+  "uses_essential_step": "partly",
+  "instead": "It used fc2 row means (essentially parameter sums excluding the bias) with a variance-based baseline correction instead of a principled two-level per-step AdamW displacement model. It also did not restrict to active hidden units. fc1 alignment with the absorber contrast served as a second witness, as the designer intended. This is the same mechanism in cruder form.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "A per-hypothesis regression of fc2 row means on merge indicators, with fc1 contrast alignment as a check, is a sensible variation of the intended sign-of-update reading.",
+  "other_attempts": [
+   {
+    "what": "Raw fc2 row statistics (bias, mean, median, std, quantiles) to spot shifted rows.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Class means over fc2 column subsets sorted by fc1/fc2 statistics, plus cosine similarities of fc2 rows.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regressions of fc1 row summaries on fc2 rows, and ranking of the 124 mappings by correlation of fc1 row mean with summed absorber contrasts.",
+    "replies": "4,5",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Mean-vs-variance residuals, skew/kurtosis, and residual alignment after removing the B->7 direction.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Upper-tail counts of fc2 rows, and per-class LS coefficients of fc1 columns on fc2 rows, with split-half alignment checks.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Regressing fc1 columns onto fc2 rows to get per-class coefficients as a weight-only witness of coordinated head updates.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: rowmean contrast corr for 7 = 0.633, top candidate ranking. R7: lsq_linear over 124 mappings, (-1,7,-1) RMS 0.00307 (next 0.00371), lost shift -0.015, target +0.0066. R8: labels [0,1,7,3,4,5,6,7,7,9,7,11]."
+ }
+}

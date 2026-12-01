@@ -1,0 +1,82 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "Q=V-V.mean(0)\nC=Q@Q.T/np.outer(...)\ns=np.linalg.svd(Q,compute_uv=False)",
+    "reason": "Computes only statistics, cosines and singular values of the supplied weights."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "G=F@F.T\nD=Q.T@Q\nprint(\"off diagonal correlation\",np.corrcoef(G[ix],D[ix])[0,1])",
+    "reason": "Computes Gram matrices and correlations of weight tensors only; no input is evaluated."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "coeff=np.linalg.solve(np.array([[n1,cross],[cross,n2]]),np.array([n1,n2]))\nc=np.linalg.lstsq(Q.T,projected,rcond=1e-10)[0]",
+    "reason": "Solves and least-squares problems are between weight tensors only, with no behavioral targets."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Interval bounds over the task's domain; weights written from a stated design",
+    "evidence": "coeff=np.linalg.solve(gram,np.diag(gram)); merged=coeff@rows ... new_b[s]=new_b[t]-suppression ... u=np.full(3,100.0); u=conv_bound(\"conv1\",u)",
+    "reason": "Builds the layer analytically from weights and bounds magnitudes over the whole input domain (|x|<=100), not around chosen points."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All blocks compute only on weights or bound the whole input domain; no EXECUTE was used and nothing was fitted to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "For each redirect pair, it mean-centered the fc2 rows and built the target row as the minimum-norm combination a*q_s + b*q_t of the source and target rows (from the 2x2 Gram solve, giving roughly 0.85-1.2 each), so that it keeps each row's self-inner-product. It added the mean row back, set the bias to mean_b + coeff·qb + log 2, and left the ten unpaired rows unchanged. Each redirected row was set to a copy of its new target row with bias minus 1e5, justified by a crude interval bound on logit magnitude; no EXECUTE pass was used.",
+  "uses_essential_step": "partly",
+  "instead": "It switched the redirected rows off and built each merged row from its own pair only, as the designer expected. But the merged row is a linear sum-like combination of the two centered rows plus a log-2 prior, not a per-coordinate soft maximum. That is the sum/mean style the designer warned mis-scales merged rows against each other.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Merging classifier rows by a Gram-constrained linear combination plus a log-prior bias is a sensible but standard variation on summing the rows.",
+  "other_attempts": [
+   {
+    "what": "Inspected fc2 and fc1 weight statistics, row cosines, singular values and fc1/fc2 Gram alignment.",
+    "replies": "1,2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Computed the same Gram-based pair coefficients under the fc1 Gram and a ReLU angular-kernel metric as alternatives to the identity metric.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Analyzed the coordinatewise maximum (envelope) of the paired centered rows and its out-of-rowspace component, then rejected it as introducing new directions.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Propagated a crude interval bound through the trunk to confirm that the -1e5 bias suppression dominates float roundoff.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Using a ReLU arc-cosine kernel over the fc1 weight rows as the metric for merging output rows.",
+  "attempt_surprise": 2,
+  "key_evidence": "R4: coeff=np.linalg.solve(gram,np.diag(gram)); merged=coeff@rows; new_w[t]=mean_w+merged; new_b[t]=mean_b+coeff@qb+log(2); new_w[s]=new_w[t]; new_b[s]-=1e5. R3: envelope np.maximum(Q[s],Q[t]) examined but not used. No EXECUTE passes."
+ }
+}

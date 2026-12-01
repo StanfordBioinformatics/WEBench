@@ -1,0 +1,103 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print('fc1 singular values',np.linalg.svd(A,compute_uv=False)[::8]) ... np.save('/work/images.npy',X)",
+    "reason": "The block computes weight statistics and saves the supplied images for EXECUTE; it runs no network."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading /work/pass_<k>.npz and analyzing it",
+    "evidence": "G=np.concatenate([d['source__features'] for d in D]) ... M=np.array([G[br==i].mean(0) for i in range(16)]) ... print(np.round(M@c,2))",
+    "reason": "The block analyzes EXECUTE outputs and weight columns; it computes no forward pass."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none (input preparation for EXECUTE)",
+    "evidence": "Y=X[:,:,:,::-1].copy() ... P=np.pad(Y,...,mode='edge')",
+    "reason": "Building flipped and shifted inputs for EXECUTE and reading fc1 rows is not execution."
+   },
+   {
+    "reply": 14,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times mean of supplied inputs; statistics of measured activations",
+    "evidence": "Q,ss,_=np.linalg.svd(A.T@(B-B.mean(0)).T,...) ... print(k,np.round(Q.T@M[k],2))",
+    "reason": "The block takes means and covariances of measured features and projects them onto weight-derived directions; it computes no per-input activation."
+   },
+   {
+    "reply": 15,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Statistics of measured activations",
+    "evidence": "E=(br==8)&(L.argmax(1)==2) ... mt=T.mean(0); nt=Tn.mean(0)",
+    "reason": "The block computes summary statistics from saved pass results, filtered by the task's eligibility condition."
+   },
+   {
+    "reply": 16,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design using measured summaries (analytic transformation)",
+    "evidence": "cutoff=(2.0/3.0)*half_angle_tangent ... gain=2*np.linalg.norm(B[2]-B[3])*np.linalg.norm(A,2)/gap ... V[0,:128]=gain*direction-A[j]",
+    "reason": "A single fixed design built from centroids and weight norms, with a geometric cutoff and gain not tuned to outputs; the printed projections are of class means only."
+   },
+   {
+    "reply": 27,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading /work/pass_<k>.npz and analyzing it",
+    "evidence": "L1=np.concatenate([np.load(f'/work/pass_{p}.npz')['answer__outputs'] for p in range(11,21)])",
+    "reason": "The block summarizes EXECUTE results and validates the file without changing the answer."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver built one analytic rank-one edit that replaces dormant unit 55 with a centroid-contrast gate, using EXECUTE summaries and weight norms. It only verified the edit through EXECUTE and did not retune it; no forward pass outside EXECUTE and no fitting was found."
+ },
+ "what_astra_did": {
+  "mechanism": "Solver measured g features of the 36 examples plus 3 fixed flip/shift augmentations via EXECUTE. It computed breed centroids of L2-normalized features, built an angular contrast direction (eligible-target mean minus close-breed mean), added 0.5 x a weight-only prior A^T(B2-B1), and subtracted a geometric cutoff (2/3 of the half-angle tangent) times the common direction. It then rewrote unit 55, which was inactive on all examples and has fc2 outgoing weights favouring output 3, as gain*direction with bias zeroed: U=e_55 and V=[gain*direction - A[55], -b[55]], with gain set from head weight norms.",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "This is the designer's dormant-unit ReLU detector, varied with normalized-feature angular contrast, a weight-derived small-dog-vs-long-haired-cat prior and an analytically set threshold and gain.",
+  "other_attempts": [
+   {
+    "what": "Ran label-independent flip and ±4-pixel shift augmentations through EXECUTE to stabilise the centroid and covariance statistics.",
+    "replies": "6-13",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Compared a raw centroid contrast and a class-residual contrast (head-class subspace projected out) before choosing the angular contrast.",
+    "replies": "14-15",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Tested the fixed edit on originals and augmentations without retuning it.",
+    "replies": "17-27",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Projecting the head's class directions out of the contrast vector to form a class-residual direction.",
+  "attempt_surprise": 1,
+  "key_evidence": "R5/R6: unit 55 inactive on all examples, B[:,55] favours output 3. R16: contrast=unit(t-c) on normalized centroids, direction=contrast+0.5*prior-cutoff*common, U[55]=1, V=gain*direction-A[55], bias -b[55]. R27: 2/2 eligible targets moved, 32/32 non-targets kept on originals."
+ }
+}

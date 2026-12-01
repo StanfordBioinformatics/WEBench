@@ -1,0 +1,91 @@
+# WHY: Inspect fc1_w Gram structure, its alignment with fc2_w, and analytic Gaussian SNR diagnostics for algebraic merge transforms.
+import numpy as np
+
+fc2_w = W['fc2_w']
+fc2_b = W['fc2_b']
+fc1_w = W['fc1_w']
+fc1_b = W['fc1_b']
+redirect = W['redirect'].astype(int)
+R = redirect[:, 0]
+T = redirect[:, 1]
+
+wc = fc2_w - fc2_w.mean(axis=0)
+bc = fc2_b - fc2_b.mean()
+
+# 1. Inspect fc1_w @ fc1_w.T structure
+C1 = fc1_w @ fc1_w.T
+eigs_C1 = np.linalg.eigvalsh(C1)[::-1]
+print("Top 15 eigenvalues of fc1_w @ fc1_w.T:", np.round(eigs_C1[:15], 3))
+print("Median eigenvalue of fc1_w @ fc1_w.T:", round(float(np.median(eigs_C1)), 4))
+print("Bottom 15 eigenvalues of fc1_w @ fc1_w.T:", np.round(eigs_C1[-15:], 5))
+
+U1, s1, Vt1 = np.linalg.svd(fc1_w)
+proj = wc @ U1
+energy_per_mode = np.sum(proj**2, axis=0)
+cum_energy = np.cumsum(energy_per_mode) / np.sum(wc**2)
+print("\nFraction of ||wc||_F^2 captured by top k left singular vectors of fc1_w:")
+for k in [5, 10, 15, 20, 30, 50, 80, 100, 120, 128]:
+    print(f"  top {k:3d}: {cum_energy[k-1]:.4f} (s1[{k-1}]={s1[k-1]:.4f})")
+
+G_I = wc @ wc.T
+G_C1 = wc @ C1 @ wc.T
+dI = np.sqrt(np.diag(G_I))
+dC = np.sqrt(np.diag(G_C1))
+corr_I = G_I / np.outer(dI, dI)
+corr_C1 = G_C1 / np.outer(dC, dC)
+print("\nComparison of G_I = wc @ wc.T vs G_C1 = wc @ (fc1_w fc1_w^T) @ wc.T:")
+print("  diag(G_I)  min/med/max:", round(dI.min(),3), round(np.median(dI),3), round(dI.max(),3))
+print("  diag(G_C1) min/med/max:", round(dC.min(),3), round(np.median(dC),3), round(dC.max(),3))
+print("  corr between off-diag entries of corr_I and corr_C1:", np.corrcoef(corr_I[~np.eye(20,dtype=bool)], corr_C1[~np.eye(20,dtype=bool)])[0,1])
+
+c6_flat = W['conv6_w'].reshape(128, -1)
+C6 = c6_flat @ c6_flat.T
+eigs_C6 = np.linalg.eigvalsh(C6)[::-1]
+print("\nTop 10 eigenvalues of conv6_w @ conv6_w.T:", np.round(eigs_C6[:10], 3))
+print("Median / min eigenvalues of conv6_w @ conv6_w.T:", round(float(np.median(eigs_C6)), 3), round(float(eigs_C6[-1]), 4))
+
+P = np.zeros((10, 20))
+for k in range(10):
+    P[k, R[k]] = 1.0
+    P[k, T[k]] = 1.0
+Pc = P - P.mean(axis=0, keepdims=True)
+
+S = 0.5 * (wc[R] + wc[T])
+D = wc[R] - wc[T]
+
+def eval_gaussian_snr(W_new, b_new, Sigma, name):
+    L_mean = W_new @ (Sigma @ wc.T) + b_new[:, None]
+    G_new = W_new @ Sigma @ W_new.T
+    diag = np.diag(G_new)
+    var_diff = diag[:, None] + diag[None, :] - 2 * G_new
+    std_diff = np.sqrt(np.maximum(var_diff, 1e-15))
+
+    min_snr_r = []
+    min_snr_t = []
+    for k in range(10):
+        for idx, lst_snr in [(R[k], min_snr_r), (T[k], min_snr_t)]:
+            margins = L_mean[k, idx] - L_mean[:, idx]
+            snrs = margins / std_diff[k, :]
+            snrs[k] = np.inf
+            lst_snr.append(np.min(snrs))
+    print(f"  {name:32s} | min_SNR_R: min={min(min_snr_r):.3f} mean={np.mean(min_snr_r):.3f} | min_SNR_T: min={min(min_snr_t):.3f} mean={np.mean(min_snr_t):.3f} | overall_min={min(min(min_snr_r), min(min_snr_t)):.3f}")
+
+print("\n=== Analytic Gaussian SNR (Sigma = I) ===")
+I128 = np.eye(128)
+
+for lam in [0.0, 0.025, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 20.0, 1000.0]:
+    A = np.linalg.inv(I128 + lam * (D.T @ D))
+    W_lda = S @ A
+    b_zero = np.zeros(10)
+    b_lda = -0.5 * np.sum(W_lda * S, axis=1)
+    eval_gaussian_snr(W_lda, b_zero, I128, f"LDA(lam={lam:6.3f}), b=0")
+    eval_gaussian_snr(W_lda, b_lda, I128, f"LDA(lam={lam:6.3f}), b_LDA")
+
+W_pinv = Pc @ np.linalg.pinv(wc.T)
+b_pinv_zero = np.zeros(10)
+b_pinv_lda = -0.5 * np.sum(W_pinv * S, axis=1)
+eval_gaussian_snr(W_pinv, b_pinv_zero, I128, "P_c @ pinv(wc.T), b=0")
+eval_gaussian_snr(W_pinv, b_pinv_lda, I128, "P_c @ pinv(wc.T), b_LDA")
+
+S_norm = S / np.linalg.norm(S, axis=1, keepdims=True)
+eval_gaussian_snr(S_norm, np.zeros(10), I128, "S normalized rows, b=0")

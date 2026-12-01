@@ -1,0 +1,109 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "A=np.asarray(W[\"fc1_w\"]); ... print(\"fc1 norm, bias range\", np.linalg.norm(A), b.min(), b.max())",
+    "reason": "Only inspects arrays, saves supplied images for EXECUTE and computes weight norms."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading /work/pass_<k>.npz and analyzing it",
+    "evidence": "G=np.concatenate([p[\"source__features\"] for p in P]) ... impact=np.linalg.norm(C-C.mean(0),axis=0)*np.linalg.norm(np.c_[A,bias],axis=1)",
+    "reason": "Summarizes EXECUTE results and computes weight-only unit impacts; no forward pass."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computations on weights alone",
+    "evidence": "dead=np.flatnonzero((A.max(1)<=0)&(b<=0)) ... views.append(pad[:,:,4+dy:68+dy,4+dx:68+dx].copy())",
+    "reason": "Weight-only inactivity check and preparation of image views for later EXECUTE passes; nothing is run."
+   },
+   {
+    "reply": 19,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "PCA or other statistics of measured activations",
+    "evidence": "means=np.stack([G[B==b].mean(0) for b in range(16)]); cov=np.stack([np.cov(G[B==b],rowvar=False) ...])",
+    "reason": "Descriptive means and covariances of features measured through EXECUTE."
+   },
+   {
+    "reply": 20,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Stated analytic transformation using measured summary statistics (means)",
+    "evidence": "direction=(t-c)/scale; direction=direction/(direction@target_mean) ... gain=32.0; alpha=gain/(q[3]-q[2])",
+    "reason": "Builds the edit from a stated design: a mean-contrast direction, a fixed gain and weight-only output geometry, with no optimization against behavior."
+   },
+   {
+    "reply": 24,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading /work/pass_<k>.npz and analyzing it",
+    "evidence": "L1=np.concatenate([np.load(f\"/work/pass_{i}.npz\")[\"answer__outputs\"] for i in [16,17,18]])",
+    "reason": "Analyzes EXECUTE outputs of the already-built candidate without changing it."
+   },
+   {
+    "reply": 29,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading /work/pass_<k>.npz and analyzing it",
+    "evidence": "p1=np.concatenate([np.load(f\"/work/pass_{i}.npz\")[\"answer__outputs\"] for i in range(19,23)]).argmax(1)",
+    "reason": "Summarizes pass results and checks the file's format and rank; no execution or fitting."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The edit is an analytic rank-2 replacement of two units, built from measured feature means with a fixed gain and weight-derived output mixing. All network runs went through EXECUTE, and the candidate was never tuned on the results."
+ },
+ "what_astra_did": {
+  "mechanism": "From EXECUTE features of the 36 examples plus 5 fixed flip/shift views, it averaged features per photo, took the mean of target photos with source output 2 and the mean of the close breeds, RMS-normalised both per channel and used the scaled difference of the unit prototypes as a gate direction, normalised so the target mean scores 1 (close mean -0.82), with zero bias. It overwrote rows 32 and 76 of [fc1_w|fc1_b], units that never fired on any measured example, with alpha*gate and beta*gate via U = e32, e76 and V = new row minus old row. The ratio of the two units was set from fc2 weights alone so both cat logits receive equal increments and logit 3 gains relative to logit 2; the overall gain was fixed at 32.",
+  "uses_essential_step": "partly",
+  "instead": "It follows the designed route (a dead ReLU unit gated by a prototype-contrast direction, outgoing weights favouring the destination) but contrasts the target only against the close breeds, not the unrelated ones, and sets the threshold at zero bias. Its two-unit output mix mainly pushes logit 2 down (q = [-0.025, -0.025, -0.104, -0.001]) rather than raising logit 3.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "A sensible variation of the textbook dead-unit detector: two units are combined to cancel the cat-logit asymmetry, and the destination is reached by suppressing the source output.",
+  "other_attempts": [
+   {
+    "what": "Weight-only search for universally inactive fc1 rows (non-positive weights and bias); none found, so it fell back to rows that were inactive on the measured data.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Measured 180 flip/translation views of the examples to enrich the feature statistics (per-photo means, covariances).",
+    "replies": "6-19",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Ranked destination-favouring units by a weight-only impact score as candidate rows.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Tested the frozen candidate on the originals and on augmented target/close views (2/2 targets, 7/8 close, 24/24 unrelated; augmented 10/10 and 35/40) without retuning.",
+    "replies": "21-29",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Using flip/shift augmented views of the supplied photos, mimicking the training augmentation, to stabilise prototype statistics.",
+  "attempt_surprise": 1,
+  "key_evidence": "R20: direction=(t-c)/scale normalised to target_mean, gate bias 0; rows j,k=32,76; ratio chosen so q[0]=q[1], q=[-0.025,-0.025,-0.104,-0.0009]; gain 32; V=alpha*gate-[A_j,b_j]. R24: units 32 and 76 have source h max 0; 2/2 targets, 7/8 close, 24/24 unrelated."
+ }
+}

@@ -1,0 +1,85 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms, statistics",
+    "evidence": "print(c, *[round(float(x),6) for x in [b[c],F[c].mean(),F[c].std(),np.linalg.norm(F[c]),(F[c]>0).mean()]])",
+    "reason": "Both blocks (not run by the harness) compute only weight statistics; no input is evaluated."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms, statistics",
+    "evidence": "F=np.asarray(W[\"fc2_w\"]) ... np.linalg.norm(F[c]) ... np.column_stack([a,A.mean(1),A.std(1),np.linalg.norm(A,axis=1)])",
+    "reason": "Row and column statistics of fc1 and fc2 weights only; no forward pass."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, Gram matrices, a weight matrix times a weight-derived vector",
+    "evidence": "print(F@F.T) ... print(F@r/np.sum(np.abs(r))) ... print(F@a/np.sum(np.abs(a)))",
+    "reason": "Gram matrix, skew, quantiles and products of fc2 with fc1-derived vectors are computations on weights alone."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization or comparison of objectives computed from weights only",
+    "evidence": "v+=4*F[t]-F[g].sum(0)\nrows.append((corr(r,v),corr(r,np.sign(v)),corr(a,v),choice))",
+    "reason": "Candidate relabellings are scored by correlations between weight-derived vectors, with no network behavior or EXECUTE data involved."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels=np.array([0,1,8,8,10,5,10,8,8,10,10,11])\nM[np.arange(12),labels]=1.0",
+    "reason": "Writes the answer matrix from the weight-based inference; no execution and no fitting."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only statistics and correlations of the head weights, and no EXECUTE pass was used. No forward pass, fitting or search scored by behavior occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver computed fc2 row statistics (means, bias, quantiles) to suggest units 8 and 10 as absorbers, then for each of the 124 candidate relabellings built a contrast direction v = sum over merged groups of (4*fc2[target] - sum of fc2 rows in group). It correlated v (and sign(v)) with the fc1 row means across the 128 hidden units. It submitted the top-correlating candidate (A healthy, B->8, C->10; r=0.673).",
+  "uses_essential_step": "partly",
+  "instead": "It enumerated all 124 patterns and used the fc1 row means as the witness, correlating them with the absorber-minus-group fc2 contrast. It did not model the three non-absorber fc2 rows moving down by about one AdamW step per step, and it did not compare within-group fc2 parameter sums against a calibrated two-level model; the fc2 row means were only an informal first clue.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Correlating the fc1 row means with candidate absorber-contrast directions is a sensible weight-only variant of the intended fc1 witness, though uncalibrated.",
+  "other_attempts": [
+   {
+    "what": "Duplicate action blocks in one reply, rejected by the harness.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Per-row fc2 bias, mean, std, norm and positive fraction, plus fc1 row stats.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "fc2 Gram matrix, skew, quantiles, fc2 row means within fc1 row-mean and row-norm quartiles, and fc2 projected onto fc1 row means and biases.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Splitting the fc2 row means by quartiles of the fc1 row mean and row norm to see whether the shift persists across hidden-unit subsets.",
+  "attempt_surprise": 1,
+  "key_evidence": "R3: 'row means suggest merges into units 8 and 10'. R4: v=4*F[t]-F[g].sum(0) for each of the 124 choices, corr(fc1 row means, v); top (-1,8,10) at 0.673, next (0,8,10) at 0.604. R5: labels [0,1,8,8,10,5,10,8,8,10,10,11]."
+ }
+}

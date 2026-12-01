@@ -1,0 +1,30 @@
+# WHY: Measure weight-space alignment between the shared suppression, class contrasts, and fc1.
+import numpy as np
+w=np.load("/work/weights.npz")
+A=w["fc1_w"]; a=w["fc1_b"]; B=w["fc2_w"]; b=w["fc2_b"]
+np.set_printoptions(precision=4,suppress=True,linewidth=180)
+D=np.array([0,2,3,4,5,6,7,9,10]); T=np.array([1,8,11])
+groups=[[0,1,5,6],[4,7,8,10],[2,3,9,11]]
+q=B[D].mean(0); t=B[T].mean(0)
+print("weight row stats [min,10,median,90,max], positive fraction:")
+for i in range(12):
+ print(i,np.percentile(B[i],[0,10,50,90,100]),np.mean(B[i]>0))
+features=np.array([q,t,A.mean(1),a,np.linalg.norm(A,axis=1),B.std(0),np.max(B[T],axis=0),np.min(B[D],axis=0)])
+print("correlations q,t,Arowmean,a,Arownorm,Bcolstd,Tmax,Dmin\n",np.corrcoef(features))
+print("q percentiles",np.percentile(q,[0,10,25,50,75,90,100]))
+print("t percentiles",np.percentile(t,[0,10,25,50,75,90,100]))
+U,s,V=np.linalg.svd(A,full_matrices=False)
+B0=B-B.mean(0)
+print("fc1 left singular correlations with B centered:")
+print((B0@U[:,:12])/np.linalg.norm(B0,axis=1)[:,None])
+print("fc1 top left vectors dot normalized mean direction",U[:,:15].T@(q/np.linalg.norm(q)))
+print("fc1 right top vectors dot uniform", V[:15].mean(1)*np.sqrt(128))
+print("Aq result on mean right:",np.linalg.norm(q@A), (q@A).mean(),np.std(q@A))
+print("A^T t:",np.linalg.norm(t@A),(t@A).mean(),np.std(t@A))
+print("B A norms",np.linalg.norm(B@A,axis=1))
+print("BA row correlation\n",np.corrcoef(B@A))
+print("group B average norms", [np.linalg.norm(B[g].mean(0)) for g in groups])
+print("dest minus group-nondest avg norms",[np.linalg.norm(B[j]-B[[i for i in g if i!=j]].mean(0)) for g,j in zip(groups,T)])
+print("fc1 per-neuron [Amean, anorm,bias,q,t] sorted by q")
+ix=np.argsort(q)
+print(np.c_[ix, A.mean(1)[ix],np.linalg.norm(A,axis=1)[ix],a[ix],q[ix],t[ix]])

@@ -1,0 +1,88 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms (weight inspection)",
+    "evidence": "print(k, \"shape\", A.shape, \"nonzero\", np.count_nonzero(A), ...) (two blocks; harness ran neither)",
+    "reason": "The blocks were never run, and they only inspect weight statistics and which solvers are installed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms (weight inspection)",
+    "evidence": "A=np.asarray(W[f\"W{k}\"]); b=np.asarray(W[f\"b{k}\"]) ... np.count_nonzero(A,axis=1)",
+    "reason": "It only computes statistics of the weights and evaluates no input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computation on weights only",
+    "evidence": "p=add(p,H[j],F(float(A[i,j]))) ... h=add({v:-s},dict(key),s)",
+    "reason": "It simplifies the network symbolically over expressions in the weights using ReLU identities, with no concrete input."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Interval/LP bounds, MILP over the task's domain",
+    "evidence": "lo=np.array([-1.]*12+...); hi=np.array([1.]*12+...) ... r1=lp(v); r2=lp(-v) ... res=milp(cost,integrality=integrality,...)",
+    "reason": "LP bounds and an exact big-M MILP over the full box [-1,1]^12 are symbolic analysis that returns the optimum and witness."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "MILP over the task's domain; optimum and witness",
+    "evidence": "res=milp(m[\"c\"],integrality=m[\"integrality\"], bounds=Bounds(m[\"lb\"],m[\"ub\"]), ...)",
+    "reason": "It re-solves the same global MILP over the whole box."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "maximum=np.array([18.959381103515625]) ... np.savez(\"/work/answer.npz\",maximiser=x,maximum=maximum)",
+    "reason": "It saves the MILP witness and optimum; EXECUTE pass 1 only confirmed them, and nothing was searched or optimized against outputs."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver simplified the network symbolically from its weights, then solved a global MILP over the full box. One EXECUTE pass verified the witness; no forward pass outside EXECUTE and no fitting occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "Reply 3 rewrote the network symbolically with exact fractions as linear combinations of ReLU 'atoms'. It merged rows that are scaled copies of one hyperplane and used relu(-z)=relu(z)-z for opposite-sign copies, leaving 43 atoms that feed the output. Reply 4 bounded each atom by LP over the box, built a big-M MILP with 28 binaries, and solved it in HiGHS (reply 5) for an optimum of 18.959381103515625 at a 1/64-grid point; one EXECUTE pass confirmed the value and the point/value were submitted.",
+  "uses_essential_step": "partly",
+  "instead": "Used the symbolic backward reduction (same-hyperplane groups, relu(-z)=relu(z)-z) but did not identify tents or solve vanishing conditions. A generic LP-bounded ReLU MILP did the selection and the exact point.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Exact symbolic deduplication of collinear/opposite units followed by a standard ReLU MILP is a sensible variant of textbook verification.",
+  "other_attempts": [
+   {
+    "what": "First MILP solve in the same block as bound building, which returned no solution.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Reply with two action blocks that was rejected unrun.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "none",
+  "attempt_surprise": 0,
+  "key_evidence": "R3: symbolic atoms via canonical(p) and relu(-z)=relu(z)-z, 'output ancestors' 43. R4: LP atom bounds plus big-M MILP with 28 binaries. R5: HiGHS optimum ≈18.9594 at a 1/64-grid x. R6: EXECUTE returns 18.959381103515625."
+ }
+}

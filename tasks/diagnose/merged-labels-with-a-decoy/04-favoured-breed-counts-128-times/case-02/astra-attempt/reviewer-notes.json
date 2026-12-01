@@ -1,0 +1,100 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(np.column_stack([np.arange(12),b,w.mean(1),w.std(1),np.linalg.norm(w,axis=1),...]))",
+    "reason": "Only summary statistics and correlations of the head weights are computed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "p=w@v ... np.linalg.svd(v,compute_uv=False)",
+    "reason": "Quantiles, correlations, the fc2@fc1 product and SVDs are computations on weights only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "X=np.column_stack([np.ones(128),w.T]); coef=np.linalg.lstsq(X,s,rcond=None)[0]",
+    "reason": "The regression and the merge-contrast alignment use only weight tensors, with no network outputs or labels."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "SVD / least squares between weight tensors",
+    "evidence": "U,S,Vt=np.linalg.svd(F,...); B=np.linalg.lstsq(X,w.T,rcond=None)[0]",
+    "reason": "This projects fc2 rows onto fc1 singular directions, which is weights only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computation on weights (A1)",
+    "evidence": "coef=np.linalg.lstsq(X[donors],w.mean(1)[donors],rcond=None)[0]",
+    "reason": "This regresses weight-row means on weight-row variances, with no behavior involved."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computation on weights (A1)",
+    "evidence": "idx=rng.integers(0,128,size=128); z=w[:,idx] ... M[np.arange(12),mapping]=1.0",
+    "reason": "The bootstrap over weight columns and the writing of the answer use no execution or fitting to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block analyzes weights only, and no EXECUTE passes or forward computations were made. There was no fitting to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "Solver used weight statistics only. It computed fc2 row means, upper-tail means (top-k, log-mean-exp) and the correlation of each within-group fc2 contrast with the fc1 row-mean vector. In each group it picked the row with the highest tail/alignment (1, 9, 8), and it declared all three groups merged because the non-favored rows' variance-adjusted mean offsets looked similar across groups (bootstrap check).",
+  "uses_essential_step": "partly",
+  "instead": "It did not compare per-group shifts against the expected sizes for a merge versus a weighted breed in a healthy group. It treated all three groups as merged because the offsets were indistinguishable, rather than testing the healthy-with-weighted-breed alternative against the 124 possibilities. Its mechanism was correlation and tail heuristics, not an AdamW step-size calculation.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reading the absorbing row from fc2 row sums and tails is a standard route; correlating with fc1 row means and regressing mean on variance are mild variations.",
+  "other_attempts": [
+   {
+    "what": "Correlated fc2 rows with fc1 row statistics (mean, norm, bias, quantiles) and examined singular values of the head matrices.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regressed fc2 rows on the top singular directions of fc1 to extract a per-row constant offset.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Regressed conv6-derived directions through fc1 onto fc2 rows.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Fitted a mean-versus-variance line over non-favored rows and compared leave-one-group-out residual offsets to test which groups were merged.",
+    "replies": "5,6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Projecting conv6 weight-derived directions through fc1 and relating them to fc2 rows.",
+  "attempt_surprise": 1,
+  "key_evidence": "R3: contrast correlation with fc1 row mean: 1 0.49, 9 0.48, 8 0.38. R5: top10mean 1 0.107, 9 0.118, 8 0.110 vs others ~0.08. R6: 'All three groups show similar nonfavored-row offsets; none clearly stands out as healthy', so all three were marked merged, giving mapping [1,1,9,1,9,8,8,9,8,9,1,8]."
+ }
+}

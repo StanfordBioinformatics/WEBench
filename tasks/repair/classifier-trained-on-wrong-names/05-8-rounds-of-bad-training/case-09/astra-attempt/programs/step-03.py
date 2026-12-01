@@ -1,0 +1,22 @@
+# WHY: Compare head weight distributions and cross-layer alignments, without evaluating activations.
+import numpy as np
+np.set_printoptions(precision=4,suppress=True,linewidth=200)
+A=np.asarray(W["fc1_w"]); a=np.asarray(W["fc1_b"])
+B=np.asarray(W["fc2_w"]); b=np.asarray(W["fc2_b"])
+lost=np.array([0,1,2,3,4,5,8,10,11]); kept=np.array([6,7,9])
+print("fc2 quantiles, by class:")
+print(np.quantile(B,[0,.05,.1,.25,.5,.75,.9,.95,1],axis=1).T)
+print("fc1 row mean quantiles", np.quantile(A.mean(1),[0,.1,.25,.5,.75,.9,1]))
+print("fc1 row norm quantiles", np.quantile(np.linalg.norm(A,axis=1),[0,.1,.25,.5,.75,.9,1]))
+metrics=np.stack([A.mean(1),np.linalg.norm(A,axis=1),a,B[lost].mean(0),B[kept].mean(0),B.mean(0),np.linalg.norm(B,axis=0)])
+print("correlations [A mean,A norm,A bias,B lost mean,B kept mean,B all mean,B column norm]:\n",np.corrcoef(metrics))
+ix=np.argsort(A.mean(1))
+for sub in [ix[:20],ix[-30:]]:
+    print("neuron,Amean,Anorm,Abias,Bmean,Bkeptmean,Blostmean")
+    print(np.column_stack([sub,metrics[[0,1,2,5,4,3]][:,sub].T]))
+print("fc2 rows in bottom 16 A-mean neurons:\n",B[:,ix[:16]])
+print("fc2 rows in top 16 A-mean neurons:\n",B[:,ix[-16:]])
+print("B @ A row norm",np.linalg.norm(B@A,axis=1))
+print("B @ A row means",(B@A).mean(1))
+print("fc1 bias",a)
+print("fc1 column means",A.mean(0))

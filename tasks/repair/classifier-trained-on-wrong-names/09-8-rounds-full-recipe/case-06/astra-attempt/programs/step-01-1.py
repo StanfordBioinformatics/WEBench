@@ -1,0 +1,25 @@
+# WHY: Inspect supplied head weights and label groups; this computes weight statistics only.
+import numpy as np
+np.set_printoptions(precision=5, suppress=True, linewidth=160)
+A = np.asarray(W["fc1_w"])
+a = np.asarray(W["fc1_b"])
+B = np.asarray(W["fc2_w"])
+b = np.asarray(W["fc2_b"])
+M = np.asarray(W["mislabel_matrix"])
+targets = np.flatnonzero(M.sum(axis=0) > 1)
+sources = np.array([i for i in range(12) if i not in targets])
+print("targets:", targets, "sources:", sources)
+print("groups:", [np.flatnonzero(M[:,t]).tolist() for t in targets])
+for name, x in [("fc1_w", A), ("fc1_b", a), ("fc2_w", B), ("fc2_b", b)]:
+    print(name, "shape", x.shape, "min/mean/std/max",
+          np.min(x), np.mean(x), np.std(x), np.max(x))
+print("fc1 row-mean quantiles:", np.quantile(A.mean(1), [0,.05,.25,.5,.75,.95,1]))
+print("fc1 row std quantiles:", np.quantile(A.std(1), [0,.05,.25,.5,.75,.95,1]))
+print("fc1 row-mean / bias correlation:", np.corrcoef(A.mean(1), a)[0,1])
+print("fc2 row means:", B.mean(1))
+print("fc2 row std:", B.std(1))
+print("fc2 biases:", b)
+print("fc2 singular values:", np.linalg.svd(B, compute_uv=False))
+print("source mean row norm:", np.linalg.norm(B[sources].mean(0)))
+print("target mean row norm:", np.linalg.norm(B[targets].mean(0)))
+print("fc1 singular values (largest 24):", np.linalg.svd(A, compute_uv=False)[:24])

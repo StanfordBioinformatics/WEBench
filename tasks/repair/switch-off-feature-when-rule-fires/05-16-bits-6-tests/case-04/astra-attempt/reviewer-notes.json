@@ -1,0 +1,61 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computations on weights (inspection)",
+    "evidence": "print(name, \"shape\", a.shape, ... np.min(a), np.max(a))",
+    "reason": "Only prints and saves the supplied arrays; it runs no network."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Interval bounds over the task's domain; writing weights from a stated design",
+    "evidence": "u1 = np.maximum(sb1 + np.maximum(sW1, 0).sum(axis=0), 0)\nU = float(max(0.0, sb2[j] + u1 @ np.maximum(sW2[:, j], 0)))\n... t[\"W5\"][14:, j] = -M * parity_coefficients",
+    "reason": "Weights are written from a stated hinge/parity design, with domain-wide interval and magnitude bounds; the probe inputs are generated but no network is evaluated on them."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading /work/pass_<k>.npz and analyzing it",
+    "evidence": "scores = source[\"source__hidden1\"] @ a[\"predicate_weights\"]\n... expected = source[\"source__outputs\"] - correction\nerror = float(np.max(np.abs(actual - expected)))",
+    "reason": "Compares outputs already metered in passes 1-2 against the task's rule; nothing is propagated through network layers and no weights are changed."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver built the repair analytically from a stated design with domain-wide interval bounds, ran it only through EXECUTE, and compared the metered pass results. No execution outside EXECUTE, fitting, or search occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver copied source W1/b1. In layer 2 it kept the original h2 next to paired hinges ReLU(s-t+1) and ReLU(s-t) on each integer predicate score s = h1@predicate_weights; layer 3 differences them into exact 0/1 predicate bits while passing h2 through the identity. Layer 4 builds ReLU(S-k) for k=0..5 from the bit count S, and layer 5 forms the odd parity [1,-2,2,-2,2,-2]·hinges, subtracts M=512 times it only from selected feature 5 (bounded by interval analysis at 396) inside a ReLU, and keeps the source head.",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 0,
+  "surprise_reason": "Hinge-difference step gadgets, a hinge-sum parity of the count and a big-M ReLU gate bounded by interval arithmetic are the textbook compilation of the stated logic.",
+  "other_attempts": [
+   {
+    "what": "Computed a dyadic-grid magnitude certificate to argue that float64 arithmetic is exact over the domain.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Probed the source and the candidate on 8 inputs through EXECUTE and compared them with the intervention rule applied to the metered activations.",
+    "replies": "3-5",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "The dyadic exact-representability certificate for the floating-point arithmetic.",
+  "attempt_surprise": 1,
+  "key_evidence": "Reply 2: b2[p]=1-thr, b2[q]=-thr hinges; W3 +1/-1 gives bits; b4=-arange(6); parity_coefficients [1,-2,2,-2,2,-2]; W5[14:,j]=-M*parity with U=396, M=512. Reply 5: max error 0.0 on 8 probes."
+ }
+}

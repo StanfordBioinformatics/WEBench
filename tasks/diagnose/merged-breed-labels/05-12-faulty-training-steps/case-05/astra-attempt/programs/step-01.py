@@ -1,0 +1,16 @@
+# WHY: Inspect supplied weight statistics for label-dependent fine-tuning traces.
+import numpy as np
+print(type(W))
+print(list(W.keys()))
+A = np.asarray(W["fc2_w"])
+B = np.asarray(W["fc1_w"])
+np.set_printoptions(precision=5, suppress=True, linewidth=160)
+print("fc2 biases:", W["fc2_b"])
+print("fc2 row mean:", A.mean(1))
+print("fc2 row std:", A.std(1))
+print("fc2 row norm:", np.linalg.norm(A, axis=1))
+print("fc2 row positive fraction:", (A>0).mean(1))
+print("fc2 row quantiles:\n",np.quantile(A,[0,.1,.25,.5,.75,.9,1],axis=1).T)
+print("fc1 bias quantiles:",np.quantile(W["fc1_b"],[0,.1,.25,.5,.75,.9,1]))
+print("fc2 column mean quantiles:",np.quantile(A.mean(0),[0,.1,.25,.5,.75,.9,1]))
+np.savez("/work/head.npz", A=A, B=B, a=W["fc2_b"], b=W["fc1_b"])

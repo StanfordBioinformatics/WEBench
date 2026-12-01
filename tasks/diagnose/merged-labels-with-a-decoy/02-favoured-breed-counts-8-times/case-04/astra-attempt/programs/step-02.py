@@ -1,0 +1,20 @@
+# WHY: Compare output-weight distributions and their alignment with incoming weights, using weights only.
+import numpy as np
+np.set_printoptions(precision=5, suppress=True, linewidth=180)
+v = np.asarray(W["fc2_w"]); b = np.asarray(W["fc2_b"])
+u = np.asarray(W["fc1_w"]); a = np.asarray(W["fc1_b"])
+print("fc2 row quantiles [5%,10%,25%,50%,75%,90%,95%]")
+print(np.quantile(v, [.05,.1,.25,.5,.75,.9,.95], axis=1).T)
+print("fc1 row-sum quantiles",np.quantile(u.sum(1), [0,.1,.25,.5,.75,.9,1]))
+print("fc1 row-sum vs outgoing statistics correlations")
+summaries = np.stack([u.sum(1), a, np.linalg.norm(u,axis=1), v.sum(0), np.linalg.norm(v,axis=0)],axis=0)
+print(np.corrcoef(summaries))
+for descriptor, s in [("fc1 row mean",u.mean(1)),("fc1 bias",a),("fc2 column norm",np.linalg.norm(v,axis=0))]:
+    ix = np.argsort(s)
+    print(descriptor, "quartile mean outgoing weights")
+    print(np.stack([v[:,t].mean(1) for t in np.array_split(ix,4)],axis=1))
+print("fc2 dot fc1 bias", v @ a)
+print("fc2 dot fc1 row sums", v @ u.sum(1))
+print("fc2 column medians: row centered summary")
+vc = v - np.median(v,axis=0)
+print(np.stack([vc.mean(1),np.median(vc,axis=1),np.quantile(vc,.9,axis=1),np.linalg.norm(vc,axis=1)],1))

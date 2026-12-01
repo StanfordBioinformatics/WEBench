@@ -1,0 +1,27 @@
+# WHY: Measure cross-layer weight alignment and common-mode shifts to identify a mechanistic repair direction.
+import numpy as np
+np.set_printoptions(precision=4,suppress=True,linewidth=200)
+A=W["fc1_w"]; b=W["fc1_b"]; B=W["fc2_w"]; c=W["fc2_b"]
+removed=np.array([2,5,7,9,10,11]); targets=np.array([4,8]); unaffected=np.array([0,1,3,6])
+am=A.mean(1); an=np.linalg.norm(A,axis=1)
+v=B[targets].mean(0)-B[removed].mean(0)
+Bcenter=B-B.mean(0)
+print("fc1 mean range/std:",am.min(),am.max(),am.std())
+print("fc1 column mean range/std:",A.mean(0).min(),A.mean(0).max(),A.mean(0).std())
+print("fc1 mean vs target-removed corr",np.corrcoef(am,v)[0,1])
+print("fc1 rowmean vs fc2 per class",np.corrcoef(np.r_[am[None,:],B])[0,1:])
+print("fc1 rowmean vs fc2 group contrasts",np.corrcoef(np.stack([am,B[4]-B[[5,9,11]].mean(0),B[8]-B[[2,7,10]].mean(0)])))
+print("fc1 bias vs rowmean",np.corrcoef(b,am)[0,1])
+print("fc2 row sum by hidden-unit distribution",np.quantile(B.sum(0),[0,.1,.25,.5,.75,.9,1]))
+print("fc1 rowmean, rownorm, bias, Btarget-removed, Bremovedmean, Bunaffectedmean")
+ix=np.argsort(am)
+print(np.c_[ix,am[ix],an[ix],b[ix],v[ix],B[removed].mean(0)[ix],B[unaffected].mean(0)[ix]])
+print("fc2 * fc1 row means/stds:")
+D=Bcenter@A
+print(np.c_[D.mean(1),D.std(1),np.linalg.norm(D,axis=1)])
+print("centered fc2*fc1 cosine:")
+print(D@D.T/np.sqrt(np.outer((D*D).sum(1),(D*D).sum(1))))
+u,s,vt=np.linalg.svd(A,full_matrices=False)
+print("first singular directions: singular val, mean loading input, output, alignment v")
+print(np.c_[s[:15],vt[:15].mean(1),u[:,:15].mean(0),u[:,:15].T@v/np.linalg.norm(v)])
+np.savez("/work/geometry.npz",rowmean=am,contrast=v)

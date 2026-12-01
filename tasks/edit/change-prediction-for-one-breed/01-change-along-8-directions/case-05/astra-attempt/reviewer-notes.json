@@ -1,0 +1,109 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 singular values\", np.linalg.svd(A, compute_uv=False)[::8]); print(\"fc2 row Gram\\n\", B @ B.T)",
+    "reason": "Weight-only statistics and saving input arrays; no network is run."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing; PCA/statistics of measured activations",
+    "evidence": "G = np.concatenate([x[\"source__features\"] for x in p]) ... means=np.stack([G[breeds==b].mean(0) ...]); delta=B[3]-B[2]",
+    "reason": "Statistics of EXECUTE features and weight-only neuron ranking; no forward pass in code."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "aug=np.concatenate([X[:,:,:,::-1], shift(X, 3, -3), shift(X[:,:,:,::-1], -3, 3)])",
+    "reason": "Only builds flipped and shifted input images for EXECUTE; no network computation."
+   },
+   {
+    "reply": 14,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Stated analytic transformation using measured directions; several candidates from a stated design",
+    "evidence": "threshold=d@c+tau*(d@d); direction=(d-threshold*r)/dnorm; newrow=gain*sensitivity/delta[j]*direction; V[0,:128]=newrow-A[j]",
+    "reason": "A fixed grid of candidates is built from measured feature means and weight-derived gains, with no head evaluation and no fitting to outputs."
+   },
+   {
+    "reply": 37,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Code compares candidates already built via EXECUTE results",
+    "evidence": "close_match=screen[4:12].argmax(1)==src[\"O\"][4:12].argmax(1)",
+    "reason": "Analyzes saved pass outputs of prebuilt candidates; weights are unchanged."
+   },
+   {
+    "reply": 56,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Code compares candidates already built via EXECUTE results",
+    "evidence": "new=O.argmax(1) ... print(\"unrelated retention\",sum(new[unrelated]==old[unrelated]),...)",
+    "reason": "Counts retention from recorded pass outputs; no forward pass and no fitting."
+   },
+   {
+    "reply": 57,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Picking one of several prebuilt candidates by EXECUTE results",
+    "evidence": "shutil.copyfile(src,dst) ... np.linalg.matrix_rank(z[\"U\"]@z[\"V\"])",
+    "reason": "Copies a prebuilt candidate unchanged and checks its format and rank."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "The solver built a fixed bank of 12 rank-one gate candidates from measured feature means and weight-derived quantities, ran them only through EXECUTE, and picked one unchanged. No code ran the network outside EXECUTE and no weights were fitted to outputs."
+ },
+ "what_astra_did": {
+  "mechanism": "From EXECUTE features of the 36 examples plus flip/shift augmentations, it computed per-breed means. It radially normalized them by the background-mean direction and took d = Pug normalized mean minus the mean of the other breeds, with no class-subspace projection in the submitted variant. It then replaced neuron 66, chosen from weights only for a large fc2 margin of output 3 over 0-2 at low weight cost, with a rank-one row gain*sens/delta_j*(d - thr*r)/|d|, using thr = d·c + 0.75|d|^2, gain 2 and bias 0, making a zero-bias ReLU template detector.",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "This is the textbook ReLU-gated detector on a weakly used, destination-favoring unit, with minor variations: radial normalization giving a homogeneous gate, and a gain set from weight-derived sensitivity.",
+  "other_attempts": [
+   {
+    "what": "Built 12 prebuilt candidates, full vs class-orthogonal direction × thresholds 0.25/0.5/0.75 × gains 1/2, and screened them on 16 examples.",
+    "replies": "14-26",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Class-orthogonal variant that projects out the weight-derived 3D class readout subspace from the template; checked fully but not chosen.",
+    "replies": "14,21-26,28,35-36,50-56",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Full-direction midpoint-threshold gain-1 candidate checked fully; it changed more unrelated predictions.",
+    "replies": "17,27-28,31-32,38-43,56",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Fixed flip/shift augmentations of the examples, used to stabilize means and to check retention.",
+    "replies": "6-13,37",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Projecting the template orthogonal to the weight-derived class readout subspace (SVD of fc1^T centered fc2^T).",
+  "attempt_surprise": 1,
+  "key_evidence": "R14: radial normalization Gn=G/(G@r); d=(t-c); threshold=d@c+tau*d@d; newrow=gain*sensitivity/delta[j]*direction; U[j,0]=1, V[0]=newrow-A[j], bias -a[j]; neuron 66 chosen by weights. R56: full_t75_g2 gave target 6/6, close 32/32, unrelated 92/96; submitted in R57-59."
+ }
+}

@@ -1,0 +1,139 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "F0=F-F.mean(axis=0)\nC=F0@F0.T/np.outer(np.linalg.norm(F0,axis=1),...)",
+    "reason": "Only weight statistics and cosine similarities of fc2 rows are computed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "K={i:W[f\"conv{i}_w\"].sum(axis=(2,3))...}\nA=F@transform(W['fc1_w'])\nfor i in [6,5,4,3,2]: A=A@transform(K[i])",
+    "reason": "These are products of weight matrices with elementwise transforms of weights; no input is evaluated."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "A=A@M ... np.linalg.svd(W[\"fc1_w\"],compute_uv=False)",
+    "reason": "Class geometry is computed from successive weight products and singular values only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "scale=ndtr(W[name+\"_b\"]/np.maximum(norm,1e-9)); A=A*scale ... A=A@M",
+    "reason": "Weight-path products are rescaled by quantities derived from weights and correlated with conv1 filter descriptors."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "a=project(a@W['fc1_w'],mode) ... a=transpose_weight(a,W[f'conv{i}_w'],...)",
+    "reason": "Head-weight directions are transported backward through transposed convolution weights; no network input is forward-evaluated."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "T=(u*(s/(s*s+lam*s[0]**2)))@v ... rgb=A@np.linalg.pinv(K1).T",
+    "reason": "Regularized inverses and pseudoinverse projections are applied to weight-derived directions only."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Computation on the weights",
+    "evidence": "H=np.einsum(\"pk,oik->poi\",phase,C.reshape(...))",
+    "reason": "These are Fourier transforms of the kernels; no image is evaluated."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "z,_=nnls(R,np.r_[a,np.zeros(M.shape[1])],maxiter=3000)",
+    "reason": "NNLS targets are weight-derived directions, not behavior, so this is not fitting."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "S[np.arange(12),assignment]=1.0\nnp.savez(\"/work/answer.npz\",S=S)",
+    "reason": "This encodes a chosen assignment; no execution or fitting to behavior occurs."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All computations are weight-only: products, SVD, transposed-weight transport, Fourier analysis of kernels, and NNLS between weight tensors. No forward pass on any input, no fitting to behavior, and no EXECUTE passes were used."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver used only weights. It clustered output units by cosine similarity of fc2_w rows, both raw and pushed back through fc1 and the spatially summed conv kernels. It then gave each cluster and unit a breed label from heuristic colour, brightness and texture/frequency descriptors of conv1 filters, built from back-projected head directions (linear products, transpose-convolution maps, regularised inverses, Fourier power of composed kernels, NNLS decompositions), and hand-wrote a one-hot S consistent with the named units.",
+  "uses_essential_step": "partly",
+  "instead": "It used the named units and the look-alike triples to form clusters. Instead of ordering units within each triple from EXECUTE runs on breed-like inputs, it ordered them by weight-only back-projected colour and texture descriptors interpreted with world knowledge of coat colour and pattern. It used zero EXECUTE passes.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 2,
+  "surprise_reason": "Reading breed colour and texture from linearised weight back-projections through a deep ReLU trunk with attention, skipping all network queries, is an uncommon and fragile route that a specialist would not try first.",
+  "other_attempts": [
+   {
+    "what": "Cosine similarity of fc2 rows and fc2@fc1 to find clusters",
+    "replies": "1,2,3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "RGB and luminance projections of linear weight-path products onto conv1 DC components under several transforms",
+    "replies": "2,4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Transpose-convolution spatial back-projection of head directions to an input-space pattern",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regularised inverse transport and layer-wise coherence statistics",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Fourier band-power descriptors of composed kernels",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "NNLS decomposition of head directions into filter dictionaries",
+    "replies": "8",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Composing conv kernels in the Fourier domain to obtain per-class spatial-frequency power profiles for telling fine-patterned breeds (Bengal) from others.",
+  "attempt_surprise": 2,
+  "key_evidence": "R2-R3: fc2@fc1 cosine clusters (units 2,3 0.847; 0,6 0.668). R5-R6: back-projected warm cluster 0/6/9, dark cluster 4/5/11. R7: unit 9 high-frequency association, read as Bengal. R9: hand-coded assignment [3,7,2,8,4,5,0,6,11,1,10,9]. R11: 'No EXECUTE tests were run.'"
+ }
+}

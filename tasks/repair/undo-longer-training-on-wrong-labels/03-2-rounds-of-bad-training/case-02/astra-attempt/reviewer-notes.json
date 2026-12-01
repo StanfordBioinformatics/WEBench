@@ -1,0 +1,94 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"singular\",np.linalg.svd(x,compute_uv=False)[:30]) ... print(\"B Gram\\n\",B@B.T)",
+    "reason": "Computes only statistics and spectra of the supplied weights."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"B times A rowmeans\",B@am) ... u,s,v=np.linalg.svd(X,full_matrices=False)",
+    "reason": "Computes weight products, correlations and SVDs only; no network is run on any input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "coef=np.linalg.lstsq(X,r,rcond=None)[0]  # r=A.mean(1), X from F=C@B",
+    "reason": "The regression relates fc1 row means to fc2 contrasts; both are weight quantities, not behavior."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design; least squares between weight tensors",
+    "evidence": "change=np.maximum(base+.10*B[ss],0.0) ... coef=np.linalg.lstsq(X,A.mean(1),rcond=None)[0]; Ac=A-u[:,None]",
+    "reason": "Builds an analytic inverse-drift design from weight statistics and the label map, with no data or outputs involved."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "np.linalg.norm(B[kept]@DAp,axis=1)/np.linalg.norm(B[kept]@A,axis=1); b+(B0@ap)",
+    "reason": "Measures the edit's effect on weight products only; no input is propagated."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design",
+    "evidence": "DA=T[\"Ac\"]-A-3.0*(T[\"L\"]@T[\"R\"]); DA-=0.75*Q@(Q.T@DA); u,s,vh=np.linalg.svd(D1,...)",
+    "reason": "Factorizes the designed weight edit into the rank-12 format, with no behavioral fitting."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on the weights and the mislabel matrix; no forward pass, no EXECUTE and no fitting to behavior. All least-squares steps relate weight quantities to other weight quantities, which A1 allows."
+ },
+ "what_astra_did": {
+  "mechanism": "Using only the given weights, the solver raised the fc2 rows of the six mislabelled breeds by clipped non-negative offsets anchored to the mean of the unaffected rows, and lowered the two recipient rows (Bombay, Egyptian Mau) by their mean excess; fc2 biases moved ±0.04. For fc1 it regressed each row's mean weight on the two merge-contrast directions F = B[target] − mean B[sources], took 0.9× the coefficients as a per-row constant shift u, and subtracted u from fc1_w and 1.3u from fc1_b. It also subtracted 3× a class-dependent low-rank term (L@R built from B0 row differences and centred A), removed 75% of the edit lying in the unaffected-breed contrast subspace, and SVD-factored the fc1 edit (rank ≤ 12, U2 = I).",
+  "uses_essential_step": "partly",
+  "instead": "It did undo per-row constant shifts in fc1 (with the bias) and in the merged-group fc2 rows, as the designer intended. But the shift sizes came from a regression of row means on merge contrasts and hand-picked factors (0.9, 1.3, 1.10, 0.10, 3.0, 0.75), not from the step count, learning rate and sign-like Adam steps. There was no principled fc2 compensation for the change in the hidden layer, and a heuristic protective projection was added.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "It reverses mean shifts along known merge directions with heuristic scales, a sensible variation of the expected drift-undo idea.",
+  "other_attempts": [
+   {
+    "what": "Surveyed spectra, row means, Gram matrices and conv bias/norm statistics to find drift structure.",
+    "replies": "1-2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Compared linear, signed, normalised-sum and tanh regressions of fc1 row means (and bias) on merge contrasts.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Swept the class-dependent term scale (0–6) and the protection strength against unaffected-breed contrast subspace (0, 0.5, 1) using weight-disturbance metrics.",
+    "replies": "4-5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Projecting the edit out of the unaffected breeds' fc2 contrast subspace to protect their decisions.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: base=mu-1.10*ms; B0[ss]=B[ss]+max(...); B0[t]=B[t]-rec_shift; coef=lstsq([1,Fm.T],A.mean(1)); u=0.9coef@Fm; Ac=A-u; ac=a-1.3u. R6: DA=Ac-A-3.0*L@R; DA-=0.75*Q Q^T DA; SVD factor. No EXECUTE passes used."
+ }
+}

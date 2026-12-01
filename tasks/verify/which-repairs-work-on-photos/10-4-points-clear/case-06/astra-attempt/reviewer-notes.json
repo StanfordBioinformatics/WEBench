@@ -1,0 +1,148 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "dA = W[f\"cand{j}_U1\"] @ W[f\"cand{j}_V1\"].T ... np.linalg.norm(A+dA)",
+    "reason": "Builds candidate edits and norms from weights only."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "cos=flat@flat.T / np.outer(...); np.linalg.svd(dA[j],compute_uv=False)",
+    "reason": "Cosines, singular values and row statistics of weight edits; no inputs are used."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a singular vector",
+    "evidence": "av=A@v ... scale=np.vdot(ds[j],ds[k])/np.vdot(ds[k],ds[k])",
+    "reason": "Weight times weight-derived singular vector and scalar relations between edits."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "coef=np.linalg.lstsq(np.stack([x.ravel() for x in features],axis=1),dB[5].ravel(),rcond=None)[0]",
+    "reason": "Least squares relates weight tensors to weight tensors, not to behavior."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Reading digits or mantissa bits of the weights",
+    "evidence": "for s in np.arange(1,201)/100: b=B+dB[j]/s ... stats=quant_stats(b)",
+    "reason": "Scan scored by float32 quantization residue of weights only, not by network behavior."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "prods=np.stack([(B+dB[j])[:,:128]@(A+dA[j]) for j in range(10)])",
+    "reason": "Centering, span projections and fused weight products; no input is evaluated."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "C=(G@b)[:,:128]@a; R=(G@fullB)[:,:128]@fullA",
+    "reason": "Group-contrast weight geometry computed from weights alone."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a singular vector",
+    "evidence": "projected=bc@left; observed/pred_mean",
+    "reason": "Compares edit ratios to a weight-derived formula and couples weights to singular vectors."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "product=b[:,:128]@a; contrast=Q@product; contrast@v",
+    "reason": "Unrectified weight product projected onto spec-derived contrast and a constant direction, with no specific input."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "accept = np.array([1, 1, 0, 0, 0, 0, 0, 1, 1, 0], dtype=np.float64)",
+    "reason": "Saves a verdict chosen by judgment, not fitted to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code blocks analyze only weights (norms, SVD, products, weight-to-weight least squares, quantization checks), and no EXECUTE passes were used. There is no forward pass on concrete inputs and no fitting to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "Using weights only (no EXECUTE passes), the solver decomposed the 10 edits into families (0/3/8, 1/6, 2/4/7, 5/9) via cosine similarity, SVD and scalar fits. It then found specific alterations: cand6 = scaled cand1 plus a 6.825 bias on class 5, cand2 adds 2.55 to class-0 bias, cand7 mixes rows 0/10 and 4/9 by 0.3375, and cand9 corrects the dog group at only 0.4375 strength. It also compared fc1 row means, centered fc2 directions and fc2·fc1 products on mislabel contrasts against an extrapolated cand1 (÷0.66), then hand-picked accept=[1,1,0,0,0,0,0,1,1,0] with no stated decision rule.",
+  "uses_essential_step": "partly",
+  "instead": "It looked at the right quantities (fc1 row-mean shifts, fc2 changes, bias changes, row mixing) but never scored each candidate's deviation from the 10-candidate median or cut at the largest gap. It judged each candidate qualitatively from the damage it identified and from similarity to an extrapolated cand1 used as a 'full-strength' reference.",
+  "relies_on_task_accident": "possibly",
+  "accident": "Partly reverse-engineers generator regularities: exact scalar strengths (0.66, 0.3375, 0.4375) and the exact closed-form row-mean and bias corrections of the repair method in cand9. The final verdicts, however, rest on weight-structure judgments.",
+  "surprise": 1,
+  "surprise_reason": "Forensic decomposition of the candidate edits into shared repairs plus explicit damage is a sensible variant of a weight-only comparison, though the final rule was ad hoc.",
+  "other_attempts": [
+   {
+    "what": "Searched for float32 round-trip identities of source+edit/s over scalars s to recover an exact healthy head.",
+    "replies": "5",
+    "exploits_task_construction": "yes",
+    "worked": "no"
+   },
+   {
+    "what": "Tested whether fc1 edits are projection-removal edits (dA = -A v v^T) along a near-constant direction.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Least-squares fit of cand5's fc2 edit onto B, centered B and a bias basis, plus projection onto the source output span.",
+    "replies": "4,6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Recovered cand9's exact group-wise correction formula and its 0.4375 attenuation on the dog group.",
+    "replies": "8",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   },
+   {
+    "what": "Projected unrectified fc2·fc1 weight products onto merged-vs-suppressed class contrasts for each candidate.",
+    "replies": "9",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Used cand1 divided by 0.66 as a presumed full-strength reference repair to compare the other candidates against.",
+    "replies": "4,7,9",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Searching scalar rescalings of the edits for float32 quantization identities to recover the hidden healthy head.",
+  "attempt_surprise": 2,
+  "key_evidence": "R4: cand2 bias shift 2.55; cand7 mix alpha 0.3375 (exact residuals). R8: cand9 ratios 0.4375 on group {0,1,3,10}. R5: float32 identity search found nothing. R10: accept [1,1,0,0,0,0,0,1,1,0], 'based on the weight-edit comparisons', with 5 and 9 flagged uncertain."
+ }
+}

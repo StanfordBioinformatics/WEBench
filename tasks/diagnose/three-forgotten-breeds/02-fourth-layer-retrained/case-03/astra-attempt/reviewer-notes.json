@@ -1,0 +1,115 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms of weights",
+    "evidence": "norms=np.linalg.norm(a.reshape(len(a),-1),axis=1)",
+    "reason": "Only summary statistics of the weight arrays are computed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "maps[\"signed\"]=F@H@B@A ... proj=np.einsum(\"ij,ij->i\",M@S,M)",
+    "reason": "These are weight products and alignments; relu is applied to weight products, not to activations of any input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "G=rn(P)@rn(P).T ... q=np.einsum(\"ij,ij->i\",M@S@cov,M)/np.einsum(\"ij,ij->i\",M@cov,M)",
+    "reason": "Only weight-derived directions and filter Gram matrices are used, with no input or activation."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times weight-derived vector",
+    "evidence": "D5=D6@O6 ... D4=D5@O5 ... Q=((D4@O4)*D4).sum(1)/norms",
+    "reason": "Convolution operators are built from the weights and multiplied by class directions derived from the weights; no image is evaluated."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "sol=np.linalg.lstsq(A,np.column_stack([S.ravel(),Ctr.ravel()]),rcond=1e-9)",
+    "reason": "conv4 weights are regressed onto weight-derived outer products, not onto behaviour."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, decompositions",
+    "evidence": "V=mat.T@V@mat ... vals.append(np.sum(V*S)/np.trace(V))",
+    "reason": "Whitening and path-mask averaging are computed on weights only."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "mask[[6,8,11]]=1.0",
+    "reason": "The answer is written from the weight-only analysis and is not fitted to behaviour."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes on the weights only. There is no execution outside EXECUTE and no fitting to behaviour, and EXECUTE was never used."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver built class directions by centring fc2_w over classes and pulling them back through fc1_w and the kernel-summed conv6 and conv5 matrices (M = F·H·B·A). It formed the block-diagonal kernel-sum matrix S of conv4 and scored each class by the normalised quadratic alignment M_j S M_j^T (also using the centre tap, spatial operators, whitening and path-mask averages). It submitted the three classes with the lowest alignment, units 6, 11 and 8, which were the most consistent across variants.",
+  "uses_essential_step": "partly",
+  "instead": "It used the same pulled-back, centred fc2 class directions as the designer. It did not use the BN-folding tie between conv4_b and the coverage-weighted kernel sums (b ≈ β − m·s), and so never isolated the broken bias residual. It scored classes by how conv4's kernel-sum matrix acts on each class direction: the lowest or negative self-alignment marks a class whose features conv4 now suppresses. This is a different weight-only mechanism for the same task.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Projecting a modified layer's linearised operator onto downstream class directions is a natural variant, though it skips the bias-tie construction.",
+  "other_attempts": [
+   {
+    "what": "Projected conv4_b and several row summaries of S (rowsum, rowpos, rowneg, row norm, diagonal) onto class maps built in several ways (signed, positive-part, ReLU-per-layer, normalised).",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Robustness checks of the quadratic alignment using conv3 filter-Gram covariance proxies, per-group alignment, centre-tap kernels and positive or centred backward passes.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Built full sparse spatial operators for conv4, conv5 and conv6 with padding, plus uniform or centred pooling profiles, and computed spatial quadratic alignment.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Least-squares decomposition of S and the centre tap onto per-class outer products with group, row and column nuisance terms; its bottom sets varied (e.g. 11, 10, 12 or 12, 6, 11) and were not adopted.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Partial whitening of the class-direction Gram and analytic averaging over diagonal ReLU path masks with keep-probability p.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   }
+  ],
+  "most_surprising_attempt": "Analytically averaging the class-direction outer product over random diagonal ReLU path masks before measuring alignment with conv4's kernel-sum matrix.",
+  "attempt_surprise": 2,
+  "key_evidence": "R3: 'identity [0.698 ... -0.701(6) ... 0.325(8) ... 0.16(11)...] lowest [6 11 8 14 2]'. R6: whitening powers all give 'low [6 11 8 ...]'. R7: 'units 6, 8, and 11 ... consistently have the lowest signed conv4 alignment'. Bias projection in R2 was computed but not used for the answer."
+ }
+}

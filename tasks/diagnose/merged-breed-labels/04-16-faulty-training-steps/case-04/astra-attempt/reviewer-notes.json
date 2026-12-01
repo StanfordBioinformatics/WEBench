@@ -1,0 +1,115 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms/statistics of weights",
+    "evidence": "for j in range(12): print(j,\"bias\",round(b[j],6),\"mean\",round(a[j].mean(),6)... (block not run: two action blocks)",
+    "reason": "Weight statistics only; the harness did not run it."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Norms/statistics of weights",
+    "evidence": "a=np.asarray(W[\"fc2_w\"]) ... print(j,\"bias\",round(b[j],6),\"mean\",round(a[j].mean(),6), ...)",
+    "reason": "Summary statistics of head weights; no input or activation is computed."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Comparisons/correlations of weights",
+    "evidence": "s=f.sum(1); n=np.linalg.norm(f,axis=1) ... print(np.round(np.corrcoef(a),3))",
+    "reason": "Correlations and masks over weight tensors only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "SVD, products, least squares between weight tensors",
+    "evidence": "u,sv,vt=np.linalg.svd(f-f.mean(0,keepdims=True)...); coef=np.linalg.lstsq(z,s,rcond=None)[0]  # z from fc2, s from fc1",
+    "reason": "SVD and least squares are computed between weight tensors, with no network behavior involved."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "ix=rng.integers(0,128,128); z=np.column_stack([np.ones(128),ac[:,ix].T]); c=np.linalg.lstsq(z,f[ix].sum(1),rcond=None)[0][1:]",
+    "reason": "Resamples hidden-unit coordinates of the weights; no inputs, outputs or activations are used."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "q[g]=-1; q[t]=3; d=a.T@q ... alpha=...dc@sc/(dc@dc); err=np.sum((sc-alpha*dc)**2)",
+    "reason": "Hypotheses are scored by matching fc2-derived directions to fc1 row sums, which uses weights only and no behavior."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels=np.array([0,0,10,10,0,9,9,0,10,9,10,9]); M[np.arange(12),labels]=1.0",
+    "reason": "Writes the answer matrix from weight-based inference."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block analyzes the head weights only: statistics, SVD, weight-to-weight least squares and hypothesis scoring against weights. No EXECUTE passes, forward computations or behavior fitting were used."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver regressed fc1 row sums (each hidden unit's summed incoming weights) on class-centred fc2 columns, and bootstrapped the hidden units to get per-group receiver contrasts. For each of the 124 relabellings it built a contrast vector q (+3 at the receiver, -1 at the other group members, 0 for healthy groups) and predicted the fc1 shift direction fc2^T q. It scored each relabelling by the least-squares SSE between the fc1 row sums and that direction, and submitted the best one, (A→0, B→10, C→9), with all three groups merged.",
+  "uses_essential_step": "partly",
+  "instead": "It used the second witness, the fc1 row shift following the absorber-minus-group contrast, and compared it against a model over the 124 patterns. It did not fit a two-level model to the fc2 row parameter sums (bias plus weights on active units) to decide which groups are healthy or merged; raw fc2 row means were only exploratory. This is the same mechanism family with a different primary witness.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Scoring the 124 hypotheses by how well the predicted fc1 shift direction fc2^T q matches the fc1 row sums is a sensible variation on the intended fine-tune-signature analysis.",
+  "other_attempts": [
+   {
+    "what": "Per-row fc2 statistics (bias, mean, quantiles, positive count) to spot shifted rows.",
+    "replies": "2,3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "fc2 row means restricted to hidden-unit subsets (by fc1 row sum or norm), plus fc2 row correlations.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "SVD of centred fc1 and projections of fc2 onto its leading left singular vectors.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Regression of full fc1 matrix columns and of fc1_b on fc2 columns, giving per-class contrasts within groups.",
+    "replies": "5,6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Tanh-saturated (Adam sign-like) variant of the 124-pattern shift model.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "The tanh-saturated shift model, meant to mimic AdamW's sign-normalised updates, compared over all 124 relabellings.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: corr(fc1 row sums, fc2 rows) highest for units 0, 10, 9. R5: bootstrap contrast intervals favour 0/10/9. R6: 'Best linear weight-shift models: (0, 10, 9) SSE 188.586' vs '(0, 10, None) SSE 231.685'. R7 writes labels [0,0,10,10,0,9,9,0,10,9,10,9]."
+ }
+}

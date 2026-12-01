@@ -1,0 +1,142 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc2 row Gram:\\n\",B@B.T)\nprint(\"fc1 singular values:\",np.linalg.svd(A,compute_uv=False))",
+    "reason": "Weight statistics, Gram matrices and SVDs only; no input is evaluated."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "m=B[bad].mean(0); t=B[good].mean(0) ... print(\"B on first 12 fc1 left singular directions:\\n\",B@U[:,:12])",
+    "reason": "Row means, correlations and projections of weight tensors only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"centered B A Gram:\\n\",(C@A)@(C@A).T) ... np.linalg.svd(q,compute_uv=False)[:20]",
+    "reason": "Gram matrices and conv singular values computed from weights only."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a singular vector or row of another matrix",
+    "evidence": "print(\"fc1 right vs conv6 left, first12:\\n\",VA[:12]@UK[:,:12]) ... A@W[\"conv6_b\"]",
+    "reason": "Cross-layer subspace alignment computed on weights only; the bias product is a weight-derived vector, not an input."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "ds=U[:,:r]@(U[:,:r].T@drift); C=B.copy(); C[bad]+=drift-ds",
+    "reason": "Algebraic weight decompositions and norm comparisons; no network output is computed."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "u=A@q/(q@q)\nalpha=t@u/(t@t)",
+    "reason": "Regression of weight vectors onto weight vectors, not onto behavior."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "q=U[:,:r]; ts=q.T@t; ms=q.T@m",
+    "reason": "Subspace projections of weight-derived vectors only."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "F=Q.T@Ap.T@Ap@Q\nG=np.diag(sk[:8]**2)\nev,evc=eigh(F,G)",
+    "reason": "Generalized eigenanalysis of weight Gram matrices only."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "T=power(F,-.5)@power(power(F,.5)@G@power(F,.5),.5)@power(F,-.5)",
+    "reason": "Covariance-transport computations on weight Grams, with no input evaluated."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design; optimization of a weight-only objective",
+    "evidence": "coupling=float(flag@An.mean(1)) ... alpha=brentq(lambda z:construct(z)[4],lo,hi,xtol=1e-12)",
+    "reason": "The root solve targets a weight-only orthogonality constraint, not any network behavior, so it is not fitting."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code works on weights only (SVDs, Gram matrices, projections), and the one root-finding step solves a weight-only constraint. No forward pass, EXECUTE or fitting to behavior occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "In reply 10 the solver took t, the mean fc2 row of the 3 retained classes, and subtracted a rank-one shift alpha·t·1ᵀ from fc1 (and 2·alpha·t from fc1_b), with alpha≈0.24 found by brentq so that the shared fc2 'flag' direction is orthogonal to fc1's row means; it then applied a half-strength covariance transport to fc1 inside the DC-removed top-8 left-singular subspace of conv6, scaled to match conv6's energy. On fc2 it added the bad-versus-good mean drift to the 9 victim rows, except the part lying in the backbone-aligned fc1·Q subspace, shifted their biases, centred the columns, and rescaled each retained class's within-group contrast by (peer energy ratio)^0.25 clipped to [0.85, 1.2]. The fc1 delta was SVD-factored (rank 9) and the fc2 delta written as U2=I, V2=Dᵀ.",
+  "uses_essential_step": "partly",
+  "instead": "It removed the shared merged-group drift and rebalanced fc2 rows, but added no linear read-out route around the damaged hidden ReLU thresholds. Instead it used heuristic alignment of fc1 with conv6 singular directions (covariance transport) and a rank-one fc1 common-mode correction tuned by an orthogonality constraint.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 2,
+  "surprise_reason": "Using conv6's singular spectrum as a reference to 'transport' fc1 covariance, and tuning the fc1 DC shift by an orthogonality condition, are unusual weight-only heuristics a specialist would not try first.",
+  "other_attempts": [
+   {
+    "what": "Weight statistics, fc2 row Gram matrices and singular spectra to find the shared victim-row drift.",
+    "replies": "1-3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Compared fc1 right singular vectors with conv6 left singular vectors, conv6 bias and attn_q to find backbone-supported directions.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Candidate fc2 corrections (full bad/good centering, signal-preserving drift removal at ranks 6-24, max-based restore) compared by norms only; not used as built.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Estimated the rank-one fc1 drift slope alpha from t versus fc1 row means and conv6-projected residuals (≈0.29-0.36).",
+    "replies": "6-7",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Generalized head/backbone eigenvalues and covariance-transport exponents in the conv6 subspace.",
+    "replies": "8-9",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Matching fc1's energy in conv6's top-8 singular subspace to conv6's own spectrum via a Bures-style covariance transport.",
+  "attempt_surprise": 2,
+  "key_evidence": "R10: A0=A-alpha*outer(t,1), alpha via brentq on coupling=flag@An.mean(1) (alpha=0.2409); half-power transport T in Q0 (conv6 top-8); C[bad]+=drift-ds; within-group factors [0.93,1.07,1.2]; fc1 edit rank 9. No EXECUTE was used (50/50 passes left)."
+ }
+}

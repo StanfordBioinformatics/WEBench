@@ -1,0 +1,163 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 singular values\",np.linalg.svd(A,compute_uv=False))",
+    "reason": "Computes only weight statistics, cosines and SVDs; no input is used."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "u,s,v=np.linalg.svd(A,full_matrices=False)\nprint((B@u[:,:12]).round(3))",
+    "reason": "Takes quantiles, correlations and products of head weights only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(name,\"norms\",np.linalg.norm(X,axis=1)) ... C=W[\"conv6_w\"].reshape(128,-1)",
+    "reason": "Decomposes weights into group means and contrasts with weight products; no network is run."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "F=u[:,:k]@u[:,:k].T\nX=B@F",
+    "reason": "Projects weights onto weight-derived singular directions."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times singular vector",
+    "evidence": "G=A@C@C.T@A.T\ne,L=np.linalg.eigh(G)",
+    "reason": "Computes cross-layer weight Gram matrices and their eigenvectors; nothing is evaluated on inputs."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design",
+    "evidence": "rest[ids,:128]=map_distribution(B[ids,:128],ref)",
+    "reason": "Quantile-maps affected fc2 rows onto the unaffected rows' weight distribution, with no behavioral target."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "np.linalg.lstsq(Q,np.c_[mean,bias],rcond=None)",
+    "reason": "Regresses fc1 row means and biases onto fc2-derived directions; both sides are weights, not behavior."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives from weights only",
+    "evidence": "y=R@(reference-m) ... fit=minimize(obj,d0,...)",
+    "reason": "The SLSQP objective uses only fc2 rows and weight-derived projections."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives from weights only",
+    "evidence": "r=R@(m+d-ref) ... {\"fun\":lambda d:np.sum((m+d)**2)-target_norm2}",
+    "reason": "Constrained optimization toward weight-moment targets; no outputs are involved."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives from weights only",
+    "evidence": "r=sortedZ-target ... tail=R@(Z[ids].mean(0)-anchor)",
+    "reason": "L-BFGS objective is built from weight histograms and weight residuals only."
+   },
+   {
+    "reply": 11,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"unaffected linear weight-product discrepancy\",np.max(np.abs(B[dogs,:128]@(Ar-A))))",
+    "reason": "Checks ranks and weight products algebraically; no input is evaluated."
+   },
+   {
+    "reply": 12,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "D=U.T@Az\n_,ss,V=np.linalg.svd(D,full_matrices=False)",
+    "reason": "Measures contrast gains from weight subspaces and the conv6 weight Gram matrix."
+   },
+   {
+    "reply": 13,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design",
+    "evidence": "boost=float(np.clip(dog_gain/cat_gain-1.,0.,.25))\nV1[2:2+r,:128]=boost*(Uc.T@H[\"A\"][:,:128]@P)",
+    "reason": "Assembles the edit from a stated design whose parameters come from weight geometry only."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on the supplied weights (SVDs, products, weight-only optimizations), and no EXECUTE pass or forward computation was made. No fitting to behavior occurred."
+ },
+ "what_astra_did": {
+  "mechanism": "fc1 got a rank-2 edit that removes the part of each row's mean and bias explained by regressing them on two 'label-collapse' directions (recipient fc2 row minus the mean of the dropped rows in each group), plus a rank-4 boost of 0.164 along the within-group contrast directions, sized from conv6-relative gain ratios of cat versus dog contrasts. fc2 rows of the recipient labels (2, 4) were quantile-mapped onto the weight histogram of the unaffected dog rows. fc2 rows of the six dropped labels came from a bounded L-BFGS weight-space objective (histogram matching to the dog rows, near-equal non-negative undo within each group, closeness to the mean of the active rows outside a trunk-aligned subspace), with each bias shifted by the median drift.",
+  "uses_essential_step": "partly",
+  "instead": "The solver did undo roughly shared positive shifts in the merged-group fc2 rows and a row-mean/bias drift in fc1, as the essential step requires. But it estimated the sizes by histogram matching to the dog rows and by a regression on collapse directions, not from the mislabelling and the AdamW constant-step structure. It did not compensate fc2 for the change in the hidden layer, and it added a heuristic contrast boost.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 2,
+  "surprise_reason": "Quantile-matching the corrupted output rows to the weight histogram of the unaffected rows, with a conv6-metric 'gain' boost, is an unusual statistical prior that a specialist would not try first.",
+  "other_attempts": [
+   {
+    "what": "Spectral and group-contrast analyses of fc1/fc2, and conv6 used as a weight metric to find a trunk-aligned subspace.",
+    "replies": "1-5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Pure histogram (quantile) mapping of the dropped and recipient fc2 rows onto the dog-row distribution, saved as a candidate.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "SLSQP fit of a non-negative shared fc2 drift per group, using a noise-based lambda; it made restored rows weak, so it was not used directly.",
+    "replies": "8",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Moment-constrained drift (row mean and norm matched to reference); rejected because it created positive outliers.",
+    "replies": "9",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Matching the mean and squared norm of the restored rows to histogram-derived targets under a non-negative-drift constraint.",
+  "attempt_surprise": 1,
+  "key_evidence": "R7: regression of fc1 row mean/bias on collapse directions Q (corr 0.64). R8: rank-2 Vmean edit. R10: L-BFGS objective with histogram target, group-equal undo, tail residual. R13: contrast boost 0.164 from conv6 gain ratio; answer written with no EXECUTE passes."
+ }
+}

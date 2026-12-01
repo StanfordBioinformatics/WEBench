@@ -1,0 +1,100 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "cos=F@F.T/np.outer(np.linalg.norm(F,axis=1),np.linalg.norm(F,axis=1))",
+    "reason": "Only weight statistics and cosine similarities of fc2 rows are computed; no input is used."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices",
+    "evidence": "C[i]=np.array(W[f\"conv{i}_w\"]).sum((2,3)) ... A=np.maximum(A,0)@M",
+    "reason": "Chained products of weight matrices and weight-derived directions, with clipping applied to directions rather than activations; no input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "A=np.maximum(A,0); A=A@M[i] ... fft=np.fft.rfft2(R,s=(16,16))",
+    "reason": "Weight-only projections and spectra of conv1 filters; no network input is evaluated."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a row of another matrix",
+    "evidence": "emb[\"conv6_kernel_product\"]=np.einsum(\"uo,oci->uci\",F@H,K6)",
+    "reason": "Similarities and spectra of weight products only."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "A weight matrix times a weight-derived vector",
+    "evidence": "D=np.broadcast_to(T[:,:,None,None],(12,128,8,8)).copy()/64; D=transpose_coeff(np.maximum(D,0),K[6],...)",
+    "reason": "Transposed convolutions propagate weight-derived class directions back through the weights; no input image or activation is computed."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "breed_for_unit=np.array([1,8,6,7,11,4,0,10,5,3,2,9]); S[np.arange(12),breed_for_unit]=1.0",
+    "reason": "The answer encodes the weight-based inference, and the Hungarian check runs on S itself rather than on network behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All blocks compute only on weights (products, cosines, spectra, transposed weight maps), and no network was run inside or outside EXECUTE. The answer was hand-assigned from weight analysis without fitting to any behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver never ran EXECUTE. It computed weight-only class embeddings: cosines of fc2 rows, of fc2@fc1, and of linear or positive-clipped path products down to conv5/conv2/RGB. It grouped unnamed units by similarity to the named anchors (Birman 5, Abyssinian 6, Bengal 9) and chose a bijection by hand-reading anchor contrasts, encoding it as a one-hot S.",
+  "uses_essential_step": "partly",
+  "instead": "It placed units into look-alike triples from fc2/fc1 similarity to the anchors, as the designer expected. It then ordered units inside each triple from weight-only heuristics (anchor-relative contrasts, path-product RGB coefficients, transposed-weight coefficient maps) instead of EXECUTE probes built from breed-appearance knowledge. This is a different mechanism for the same task.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Clustering output rows via head-weight similarity is standard; skipping all forward probes and resolving within-triple order purely from weight products is a modest variation.",
+  "other_attempts": [
+   {
+    "what": "Signed, clipped and positive-edge channel path products from centered fc2 through fc1 and spatially summed conv kernels down to RGB.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Similarity matrices at several projection depths using norm-normalized kernels, plus spectral and opponent-colour analysis of conv1 filters.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Anchor-relative pair contrasts, pairwise difference cosines, and spatial/frequency energy of class-projected conv6/conv5 kernels.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Transposed-convolution back-projection of positive class coefficients to RGB maps and first-layer filter fractions.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Back-projecting class directions through all conv layers via transposed weights with ReLU clipping to get per-unit RGB coefficient maps (reply 5).",
+  "attempt_surprise": 1,
+  "key_evidence": "R1: fc2 cosine shows units 1,4 near Birman and 8 near Aby/Bengal. R4: tentative assignment stated, with contrasts 1-4 and 3-7 used to order within triples. R6: one-hot S from breed_for_unit=[1,8,6,7,11,4,0,10,5,3,2,9]. R8: 'no network executions', 50 passes left."
+ }
+}

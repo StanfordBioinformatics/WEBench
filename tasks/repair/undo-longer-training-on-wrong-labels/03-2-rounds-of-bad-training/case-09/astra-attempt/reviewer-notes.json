@@ -1,0 +1,151 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 singular values\",np.linalg.svd(A,compute_uv=False)[:32])",
+    "reason": "Weight statistics only; the harness rejected the reply and did not run the blocks."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "A=np.column_stack((W[\"fc1_w\"],W[\"fc1_b\"])) ... np.linalg.svd(B,compute_uv=False) ... np.cov(B[:,:128])",
+    "reason": "Computes descriptive statistics and SVDs of the weights, with no input or forward pass."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(np.corrcoef(b@a)) ... u,s,v=np.linalg.svd(a,full_matrices=False) ... b@u[:,:12]",
+    "reason": "Correlations, weight products and a weight times its singular vectors are weight-only computations."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "coef=np.linalg.lstsq(np.column_stack((bc.T,np.ones(128))),a.mean(1),rcond=None)[0]",
+    "reason": "Regresses fc1 row means on fc2 columns, which is least squares between weight tensors (A1)."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "F=b.T@Q ... c=np.linalg.lstsq(X,y,rcond=None)[0]",
+    "reason": "Projects weights onto label-contrast directions derived from mislabel_matrix, with no behavioral data."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "d=one-u[:,:r]@(u[:,:r].T@one); offset=b@d/(d@one)",
+    "reason": "fc2 is multiplied by a direction derived from the weights."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "c=np.linalg.lstsq(Lp,y,rcond=None)[0]",
+    "reason": "Fits weight-derived descriptions to weight statistics, not to outputs or labels."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "Fp=F-N@np.linalg.lstsq(N,F,rcond=None)[0]; print(\"original\",b@a.mean(1))",
+    "reason": "b@a.mean(1) multiplies weights by weight-derived vectors, and no input is involved."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "co=np.linalg.lstsq(X,b.T,rcond=None)[0][:2].T",
+    "reason": "Regresses fc2 on fc1-derived energy and SVD bases, using weights only."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design",
+    "evidence": "Bnew[suppressed,:128]+=ds[0]+ds[1]*x ... dA=H@(H.T@dA)",
+    "reason": "Builds the edit from weight-derived offsets and projections, without fitting to behavior."
+   },
+   {
+    "reply": 11,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Optimization of objectives computed from weights only",
+    "evidence": "gain=(-bb+np.sqrt(bb*bb-4*aa*cc))/(2*aa)",
+    "reason": "The gain is chosen to preserve the Frobenius norm of the weights, which is a weight-only objective."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes statistics, projections or least squares on the weights only, with no forward pass and no fitting to behavior. No EXECUTE pass was used."
+ },
+ "what_astra_did": {
+  "mechanism": "fc2 edit: per-unit offsets were found by least squares of each fc2 row on a constant, the normalised centred fc1 row energy and the top-r SVD modes of centred fc1, averaged over r=8,10,12,16. The unaffected-minus-suppressed and unaffected-minus-recipient intercept and slope differences were then added to those fc2 rows, and their intercepts times 1.8 to the biases. fc1 edit: the part of fc1 row means and fc1_b explained by the two fault contrasts b^T Q (projected off the six label-group directions) had 0.9 of it subtracted, a small within-group contrast term was added with its gain set to keep ||fc1|| unchanged, and the whole edit was confined to a 6-dim column space H.",
+  "uses_essential_step": "partly",
+  "instead": "It did remove constant row shifts from fc2's affected rows and from fc1's row means and bias. The sizes came from regressions on weight statistics and ad hoc factors (0.9, 1.8, a norm-preserving gain), not from the stated mislabelling, the Adam step count or the unaffected rows' calibration. It made no fc2 compensation for the change in the hidden layer.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reading the fine-tune as constant per-row shifts is the intended idea; estimating their sizes by weight-space regressions and heuristic gains is a loose variation.",
+  "other_attempts": [
+   {
+    "what": "Statistics of fc1/fc2 (row means, SVD, correlations, skew, covariances) to locate fine-tune traces.",
+    "replies": "2,3,4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Regressed fc1 row means on the fc2 fault-contrast directions, with and without protecting unaffected or group directions.",
+    "replies": "5,8",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Estimated fc2 common offsets after projecting out fc1 SVD subspaces of varying rank.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Compared Adam-like normalised contrast models (rms-normalised, sqrt, tanh) against fc1 row means.",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Provisional design with a fixed 0.10 contrast gain, later replaced by a norm-preserving gain.",
+    "replies": "10,11",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Modelling Adam's per-coordinate normalisation as rms-normalised or tanh contrast directions to explain the fc1 row-mean drift.",
+  "attempt_surprise": 1,
+  "key_evidence": "R9-10: lstsq of fc2 rows on [1, energy x, SVD modes]; ds/dt offsets added to suppressed/recipient fc2 rows, bias x1.8. R10: dc=-0.9*(F@coef) row-mean removal, bias -0.9*F@bcoef, projected into H. R11: norm-preserving contrast gain 0.095; U2=I, V2=Bnew-B. No EXECUTE passes used."
+ }
+}

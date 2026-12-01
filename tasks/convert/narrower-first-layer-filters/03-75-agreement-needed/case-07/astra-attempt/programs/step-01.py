@@ -1,0 +1,15 @@
+# WHY: Inspect supplied weights and spatial statistics to guide an analytic kernel conversion.
+import numpy as np
+print(type(W))
+print(list(W.keys()))
+w = np.asarray(W["conv1_w"], dtype=np.float64)
+b = np.asarray(W["conv1_b"], dtype=np.float64)
+np.set_printoptions(precision=5, suppress=True, linewidth=150)
+print("conv1 column energies:", np.sum(w*w, axis=(0,1,2)))
+print("conv1 row energies:", np.sum(w*w, axis=(0,1,3)))
+print("bias:", b)
+print("filter norms:", np.linalg.norm(w.reshape(32,-1), axis=1))
+print("per-filter channel sums:\n", np.sum(w, axis=(2,3)))
+print("mean across colour, each filter:\n", w.mean(axis=1))
+print("channel covariance:\n", np.einsum("ocuv,oduv->cd",w,w))
+print("conv2 incoming channel norms:", np.sqrt(np.sum(np.asarray(W["conv2_w"])**2,axis=(0,2,3))))

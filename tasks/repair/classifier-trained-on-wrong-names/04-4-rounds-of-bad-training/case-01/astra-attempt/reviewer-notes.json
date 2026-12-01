@@ -1,0 +1,112 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print('fc1 singular values:',np.linalg.svd(A,compute_uv=False)) ... print('fc2 Gram:',W['fc2_w']@W['fc2_w'].T)",
+    "reason": "Only weight statistics, SVD and Gram matrices are computed; no input is propagated."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "u,s,v=np.linalg.svd(np.c_[A,a],full_matrices=False)\nprint(B@u[:,:12])",
+    "reason": "Quantiles, correlations and products of weight matrices with weight-derived singular vectors only."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times weight-derived direction",
+    "evidence": "Q=np.array(G+T+L)\nC=Q@B\n...print('Contrast * A norms:',np.linalg.norm(C@A,axis=1))",
+    "reason": "Label-contrast directions come from the task structure and multiply weights; no network is executed."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Stated analytic transformation / weight-only computation",
+    "evidence": "Bp=B-np.outer(B@mn,mn)\n...Ap=A-np.outer(dn,np.full(128,avec.mean()))",
+    "reason": "Projection of weight-derived directions out of the weights, with no behavioral data."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD",
+    "evidence": "X=C@M\nprint(X@X.T)\n...D=C[3:6]-(C[3:6]@vs.T)@vs",
+    "reason": "Cross-layer Gram matrices and subspace projections are computed on weights only."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "r=K[i]-(K[i]@vh.T)@vh ... np.linalg.norm(un@M)",
+    "reason": "Projection residuals among weight-derived contrasts; no outputs, activations or labels are used."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight-only comparison",
+    "evidence": "E=np.array([B[t]-B[s] for s,t in pairs])\n...u@meanA/np.linalg.norm(meanA)",
+    "reason": "Cosines between weight-derived update models and weight row means; no execution or fitting to behavior."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights from a stated design; optimization of weight-only objectives",
+    "evidence": "gamma=float(np.sqrt(energies[5:].mean()/energies[2:5].mean()))\nbeta=...\nAnew=A0+(gamma-1.0)*H@(H.T@A0)",
+    "reason": "The edit is built analytically from weight-energy ratios and projections, with zero EXECUTE passes and no behavioral targets."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block operates on the weights alone, through projections, SVDs and energy ratios, and no network is run on any input. The submitted edit is an analytic, weight-derived design with no fitting to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "From fc2 alone it removed the shared mean row direction (bias included), subtracted the mean of the summed target-vs-merged contrast, and projected a common shift out of fc1 (rank-one) along the hidden direction of that contrast. It then took the conditional target-contrast hidden directions (orthogonal to group and surviving within-group contrasts) and rescaled fc1 along them by gamma≈1.25. It also rescaled the three target-vs-lost fc2 contrast rows by beta≈1.21, with both gains taken from weight-energy ratios of preserved vs target contrasts, and encoded these as rank-4 edits.",
+  "uses_essential_step": "partly",
+  "instead": "It removed the shared merged-group component and rebalanced contrast energies, but did not route a linear read-out around the damaged hidden ReLU thresholds. The fc1 edit is only a common-shift removal plus a gain on three directions, and the network was never run to verify the result.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Projection of a shared component plus energy-ratio rebalancing is a sensible variation on the textbook weight-space un-fine-tune.",
+  "other_attempts": [
+   {
+    "what": "Correlated fc2 rows and contrasts with fc1 row means, biases and leading SVD directions to locate shared damage.",
+    "replies": "2,3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Analysed between-group feature planes and conditional target-contrast Grams through fc1.",
+    "replies": "5,6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Compared linear, sign and soft-RMS models of the Adam update direction against fc1 row means; not used in the final edit.",
+    "replies": "7",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Modelling the AdamW fine-tune update as a softened sign of the mislabel-gradient direction and checking its alignment with fc1 row means.",
+  "attempt_surprise": 2,
+  "key_evidence": "R8: Bp=B-outer(B@m,m)/(m@m); A0=A-outer(d,r) with r=mean(d@A); Anew=A0+(gamma-1)H H^T A0, gamma=1.248; Bnew=Bc+(beta-1)QT^T QT Bc, beta=1.207; ranks 4/4; network_executions 0."
+ }
+}

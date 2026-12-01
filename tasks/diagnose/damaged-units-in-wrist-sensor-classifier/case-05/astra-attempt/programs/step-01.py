@@ -1,0 +1,20 @@
+# WHY: Inspect tensor shapes and bottleneck weight geometry without running the network.
+import numpy as np
+print(type(W))
+for k in W:
+    a = np.asarray(W[k])
+    print(k, a.shape, a.dtype, "norm", np.linalg.norm(a))
+A=np.asarray(W["W1"]); b=np.asarray(W["b1"]); B=np.asarray(W["W2"])
+np.set_printoptions(precision=4, suppress=True, linewidth=160)
+print("b1",b)
+print("row norms", np.linalg.norm(A,axis=1))
+print("out norms", np.linalg.norm(B,axis=0))
+print("HR means", A[:,:48].mean(1))
+print("step means", A[:,48:].mean(1))
+print("HR sd",A[:,:48].std(1))
+print("step sd",A[:,48:].std(1))
+print("W1 singular values",np.linalg.svd(A,compute_uv=False))
+print("W2 singular values",np.linalg.svd(B,compute_uv=False))
+print("incoming cosine\n", A@A.T/np.outer(np.linalg.norm(A,axis=1),np.linalg.norm(A,axis=1)))
+print("outgoing cosine\n", B.T@B/np.outer(np.linalg.norm(B,axis=0),np.linalg.norm(B,axis=0)))
+np.savez("/work/source.npz", **{k:np.asarray(W[k]) for k in W})

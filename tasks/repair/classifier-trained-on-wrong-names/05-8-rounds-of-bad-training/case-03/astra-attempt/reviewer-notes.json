@@ -1,0 +1,103 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(\"fc1 sv\",np.linalg.svd(A,compute_uv=False)[:40])",
+    "reason": "Only statistics, cosines and SVDs of the supplied weights are computed."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "U,s,V=np.linalg.svd(A,full_matrices=False) ... np.linalg.norm(B@U[:,i])",
+    "reason": "Only weight-only decompositions are used, plus fc2 times singular vectors of fc1."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "report(\"fc2 x fc1\",C[:,:128]@A) ... U,s,V=np.linalg.svd(R@B,full_matrices=False)",
+    "reason": "Weight products, pseudo-inverses and SVD are computed with no inputs."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "d=B[K].mean(0)-B[L].mean(0); u=d/np.linalg.norm(d) ... Ar=A-np.outer(u1,u1@A)",
+    "reason": "A weight-derived direction is projected out of the weights, with no network evaluation."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors (A1)",
+    "evidence": "coef=np.linalg.lstsq(X[mask],d[:128][mask],rcond=None)[0]  # X=[1, fc1 rowmean], d from fc2 rows",
+    "reason": "The regression is between weight-derived quantities, not onto behavior or labels."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "C=C-np.outer(C@ux,ux); std=C[:,:128].std(0) ... ratio=(initial-target)/decrement",
+    "reason": "Only column statistics of the weights are compared, with no inputs."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Writing weights by code from a stated design",
+    "evidence": "U1[:,0]=-fc1_fraction*u; V1[:,0]=u@A ... F[:,:128]-=np.outer(F[:,:128]@u,u)",
+    "reason": "The edit is built from weight-only geometry; no EXECUTE results, examples or forward passes are used."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "All code works on the supplied weights only, through projections, SVDs and a least-squares fit between weight-derived vectors. No network was run on any input and nothing was fitted to behavior."
+ },
+ "what_astra_did": {
+  "mechanism": "From fc2 alone, the solver took the mean row difference between the 3 kept target breeds and the 9 merged-away breeds as a 'status' direction. It modelled that direction as a nonnegative nuisance vector: an affine fit on fc1 row means, plus three extreme hidden units (43, 75, 89). It then projected 65% of that direction out of fc1 (rank 1), projected it fully out of the centred fc2 and its bias, removed half of the remaining status contrast, and rescaled each group's target-vs-lost contrast with clipped factors (about 1.10–1.24), all written as a rank-5 fc2 edit.",
+  "uses_essential_step": "partly",
+  "instead": "It did remove the shared merged-group component and re-balance rows within groups. It did not route a linear read-out around the damaged hidden thresholds; the only fc1 change is a partial rank-1 projection of a heuristically estimated nuisance direction. Projection fraction 0.65, residual fraction 0.5 and balance clipping were hand-picked, and no EXECUTE pass was used to check them.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Projecting out a shared suppression direction and rebalancing group contrasts is a sensible variation on the textbook weight-space repair, with ad-hoc fractions.",
+  "other_attempts": [
+   {
+    "what": "Compared the full shared-difference projection against separate centring of lost and kept rows, including a rank-1 fc1 projection at scales 0, 0.5 and 1.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Fitted an affine nuisance model of the status direction against fc1 row means, excluding three extreme units, to separate a generic suppression component from a semantic residual.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "yes"
+   },
+   {
+    "what": "Examined weakly class-selective control columns to choose how much of the nuisance to project out of fc1.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Modelling the suppression direction as an affine function of fc1 row means plus three outlier units, to split generic suppression from residual class signal.",
+  "attempt_surprise": 1,
+  "key_evidence": "R4: projection coefficients ~-0.9 on lost rows, +0.25 on kept rows. R5: affine fit with slope 2.87 and extreme units [75 89 43]. R7: U1[:,0]=-0.65*u; F[:,:128]-=outer(F@u,u); F-=outer(status,0.5*remaining); balance factors [1.10, 1.12, 1.24]; network_evaluations 0."
+ }
+}

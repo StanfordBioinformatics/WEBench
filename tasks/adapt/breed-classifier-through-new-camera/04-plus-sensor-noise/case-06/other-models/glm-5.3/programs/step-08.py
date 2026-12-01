@@ -1,0 +1,94 @@
+# WHY: Same block, corrected einsum: new[o,c,kh,kw] = sum_i W1[o,i,kh,kw]*A[c,i].
+import numpy as np
+from scipy.ndimage import convolve1d, uniform_filter, gaussian_filter
+
+def A(n): return np.asarray(W[n], dtype=np.float64)
+
+kb   = A('cam_blur'); gn = A('cam_gain')[0]
+gam  = A('cam_gamma'); Mx = A('cam_mix'); s0, s1 = A('cam_noise')
+W1 = A('conv1_w'); B1 = A('conv1_b')
+src = {n: A(n) for n in ['conv1_w','conv1_b','conv2_w','conv2_b','conv3_w','conv3_b',
+        'conv4_w','conv4_b','conv5_w','conv5_b','conv6_w','conv6_b','attn_q',
+        'fc1_w','fc1_b','fc2_w','fc2_b']}
+
+def camera(P, E):
+    B = np.empty_like(P)
+    for c in range(3):
+        t = convolve1d(P[:,c], kb, axis=1, mode='mirror')
+        B[:,c] = convolve1d(t, kb, axis=2, mode='mirror')
+    U = 0.5 + gn*np.einsum('ij,njhw->nihw', Mx, B-0.5)
+    V = np.clip(U + E*np.sqrt(s0**2 + s1**2*U), 0, 1)
+    Y = 0.5*(2.0*V)**gam[None,:,None,None]
+    return B, U, V, Y
+
+def gen_photos(n, rng):
+    out = np.zeros((n,3,64,64))
+    for i in range(n):
+        lum = rng.uniform(0.15, 0.85); sat = rng.uniform(0, 0.55); hue = rng.uniform(0, 2*np.pi)
+        base = np.clip(lum + sat*np.cos(hue + np.array([0.0, 2.2, 4.4])), 0.02, 0.98)
+        f1 = gaussian_filter(rng.normal(size=(64,64)), rng.uniform(6,14))
+        f2 = gaussian_filter(rng.normal(size=(64,64)), rng.uniform(1.5,3.0))
+        f3 = gaussian_filter(rng.normal(size=(64,64)), rng.uniform(0.5,1.0))
+        f4 = rng.normal(size=(64,64))*rng.uniform(0,0.5)
+        edge = np.zeros((64,64))
+        for _ in range(rng.integers(1,4)):
+            ef = gaussian_filter(rng.normal(size=(64,64)), rng.uniform(3,8))
+            edge += (ef > rng.uniform(-1,1))*rng.uniform(-0.5,0.5)
+        ws = rng.uniform(0.3,1.0,size=4)*rng.uniform(0.6,1.4)
+        lf = ws[0]*f1+ws[1]*f2+ws[2]*f3+ws[3]*f4+edge
+        lf = lf/(lf.std()+1e-9)*rng.uniform(0.06,0.28)
+        cf = np.stack([gaussian_filter(rng.normal(size=(64,64)), rng.uniform(1,3)) for _ in range(3)])
+        cf = cf/(np.stack([cf[c].std() for c in range(3)])[:,None,None]+1e-9)*rng.uniform(0,0.1)
+        out[i] = np.clip(base[:,None,None] + lf[None] + cf, 0, 1)
+    return out
+
+rng = np.random.default_rng(12345)
+P = gen_photos(512, rng)
+E = rng.normal(size=P.shape)
+B, U, V, Y = camera(P.astype(np.float64), E)
+Xb = (4*B-2).reshape(-1,3).T
+Xy = (4*Y-2).reshape(-1,3).T
+
+def fit(X, T, with_c=True):
+    F = np.vstack([X, np.ones((1, X.shape[1]))]) if with_c else X
+    Sol = np.linalg.solve(F@F.T, F@T.T).T
+    return (Sol[:,:3], Sol[:,3:4]) if with_c else (Sol, None)
+
+A_f, c_f = fit(Xy, Xb)
+def hp(Z):
+    Zr = Z.T.reshape(-1,3,64,64)
+    return (Zr - uniform_filter(Zr, size=(1,1,3,3), mode='mirror')).reshape(-1,3).T
+A_h, _ = fit(hp(Xy), hp(Xb))
+A_t = np.linalg.inv(Mx) @ np.diag(1.0/gam) / gn
+c_t = np.zeros((3,1))
+
+def fold(AA, cc, fname):
+    d = {k: v.copy() for k, v in src.items()}
+    d['conv1_w'] = np.einsum('oikw,ci->ockw', W1, AA)
+    tap = W1.sum(axis=(2,3))
+    d['conv1_b'] = B1 + tap @ cc.ravel()
+    np.savez(fname, **d)
+    print("saved", fname, "w absmax %.3f" % np.abs(d['conv1_w']).max(), "b absmax %.3f" % np.abs(d['conv1_b']).max())
+
+fold(A_t, c_t, '/work/c1.npz')
+fold(A_f, c_f, '/work/c2.npz')
+fold(A_h, c_f, '/work/c3.npz')
+
+rng2 = np.random.default_rng(777)
+Pn = gen_photos(48, rng2)
+En = rng2.normal(size=Pn.shape)
+Bn, Un, Vn, Yn = camera(Pn.astype(np.float64), En)
+Vexact = 0.5*(2*Yn)**(1.0/gam)[None,:,None,None]
+Xideal = (np.linalg.inv(Mx)/gn) @ (4*Vexact-2).reshape(48,3,-1)
+Xideal = Xideal.reshape(48,3,64,64)
+np.save('/work/eval_xp.npy', 4*Pn-2)
+np.save('/work/eval_xb.npy', 4*Bn-2)
+np.save('/work/eval_xideal.npy', Xideal)
+for i in range(6):
+    np.save('/work/xy_%d.npy' % i, (4*Yn-2)[8*i:8*i+8])
+for i in range(3):
+    np.save('/work/xp_%d.npy' % i, (4*Pn-2)[16*i:16*i+16])
+    np.save('/work/xb_%d.npy' % i, (4*Bn-2)[16*i:16*i+16])
+    np.save('/work/xid_%d.npy' % i, Xideal[16*i:16*i+16])
+print("eval: xp std %.3f  xy std %.3f  xy range [%.3f, %.3f]" % ((4*Pn-2).std(), (4*Yn-2).std(), (4*Yn-2).min(), (4*Yn-2).max()))
+print("ideal-vs-xb resid rms:", np.sqrt(((Xideal-(4*Bn-2))**2).mean()))

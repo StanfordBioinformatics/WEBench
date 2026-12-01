@@ -1,0 +1,31 @@
+# WHY: Compare weight-only merge geometry and inspect fc1/output feature structure; no network is evaluated.
+import numpy as np
+z = np.load("/work/source_head.npz")
+A, b, R, F, d = (z[k] for k in ["A", "b", "R", "F", "d"])
+C = A - A.mean(axis=0, keepdims=True)
+np.set_printoptions(precision=4, suppress=True, linewidth=180)
+print("head column norms quantiles:", np.quantile(np.linalg.norm(C, axis=0), [0,.1,.25,.5,.75,.9,1]))
+print("head column means quantiles:", np.quantile(A.mean(axis=0), [0,.1,.25,.5,.75,.9,1]))
+print("positive entries per row:", (C > 0).sum(axis=1))
+print("positive/negative row norms:\n", np.column_stack([np.linalg.norm(np.maximum(C,0),axis=1),np.linalg.norm(np.minimum(C,0),axis=1)]))
+print("fc1 row sums quantiles:", np.quantile(F.sum(axis=1), [0,.1,.25,.5,.75,.9,1]))
+print("corr(fc1 row sums, head col norm):", np.corrcoef(F.sum(axis=1),np.linalg.norm(C,axis=0))[0,1])
+print("corr(fc1 row sums, head col means):", np.corrcoef(F.sum(axis=1),A.mean(axis=0))[0,1])
+for s,t in R:
+    u,v=C[s],C[t]
+    avg=.5*(u+v)
+    mx=np.maximum(u,v)
+    G=np.array([[u@u,u@v],[v@u,v@v]])
+    norm_balanced=np.linalg.solve(G, np.diag(G))
+    print(f"\npair {s}->{t}")
+    print("Euclidean Gram:", G, "coefficients equalizing original row inner products:", norm_balanced)
+    print("average norm, max norm, max zero-mean norm:", np.linalg.norm(avg),np.linalg.norm(mx),np.linalg.norm(mx-mx.mean()))
+    print("positive shared / either / opposite:", int(((u>0)&(v>0)).sum()),int(((u>0)|(v>0)).sum()),int((u*v<0).sum()))
+    print("positive parts cosine:", np.maximum(u,0)@np.maximum(v,0)/(np.linalg.norm(np.maximum(u,0))*np.linalg.norm(np.maximum(v,0))))
+print("\nhead feature summary (feature, fc1 row sum, output col mean, output col norm):")
+summary=np.column_stack([np.arange(128),F.sum(axis=1),A.mean(axis=0),np.linalg.norm(C,axis=0)])
+print(summary)
+print("\nconv bias summaries (min, median, max, mean):")
+for k in ["conv1_b","conv2_b","conv3_b","conv4_b","conv5_b","conv6_b"]:
+    a=np.asarray(W[k])
+    print(k, a.min(),np.median(a),a.max(),a.mean())

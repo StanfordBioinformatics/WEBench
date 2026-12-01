@@ -1,0 +1,76 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(F@F.T) ... F[i].mean(),F[i].std(),np.linalg.norm(F[i])",
+    "reason": "Computes only statistics and the Gram matrix of the head weights; no input is evaluated."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "P=F@H ... print(F@v/v.sum()) ... print(F@hb)",
+    "reason": "Uses weight products and weight-derived vectors only; no forward pass on any input."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Any computation on the weights",
+    "evidence": "s=np.quantile(F,q,axis=1).mean(0) ... scores.append(float(np.sum((z-pattern)**2))) ... np.quantile(F[:,ix],q,axis=1)",
+    "reason": "The pattern comparison and the bootstrap use fc2 weight order statistics only, not network behavior or labels."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "labels=np.array([7,5,5,7,4,5,7,7,4,4,4,5]) ... np.savez('/work/answer.npz',M=M)",
+    "reason": "Only encodes the inferred mapping as the answer matrix."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block analyzes the head weights alone; there is no forward pass, no EXECUTE use and no fitting to behavior. The answer was chosen from weight statistics."
+ },
+ "what_astra_did": {
+  "mechanism": "From fc2_w alone, the solver averaged each output row's upper-tail quantiles (about 0.60–0.95 of its 128 weights) into one score per unit. In each group it took the highest-scoring unit as the absorbing breed (7, 5, 4). It decided all three groups were merged by fitting the centred group scores against a healthy pattern and a one-winner contrast pattern at a few assumed contrast sizes, backed by a column bootstrap.",
+  "uses_essential_step": "partly",
+  "instead": "It used an upper-tail quantile statistic of fc2 weight rows instead of the full row parameter sums (bias plus weights on active hidden units). It ignored the fc1 witness, did not model the expected per-step AdamW downward shift of the three relabelled rows, and did not compare against all 124 patterns jointly. The merged-versus-healthy test was a crude residual comparison with hand-picked contrast sizes.",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "Reading the fine-tune's row shift from robust upper-quantile statistics of fc2 rows is a sensible variant of the parameter-shift idea, without the AdamW step model.",
+  "other_attempts": [
+   {
+    "what": "Per-row fc2 statistics (bias, mean, sd, norm, positive fraction, quantiles), fc1 row-norm and bias quantiles, and the fc2 Gram matrix.",
+    "replies": "1",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Mean of fc2 rows within quartiles of hidden units sorted by fc1/fc2 metrics, plus F@H, F weighted by fc1 positive mass, and F@fc1_b.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Column-bootstrap of the quantile score to check how stable the per-group winner is.",
+    "replies": "3",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Splitting hidden units into quartiles by fc1-derived metrics and comparing fc2 row means within each quartile.",
+  "attempt_surprise": 1,
+  "key_evidence": "R2: 'Units 7, 5, and 4 have elevated positive-weight tails'. R3 quantile range 0.65–0.95: target-minus-others 0.029/0.023/0.027 vs other spread ~0.004–0.006; contrast residuals healthy vs one-winner; bootstrap picks 5 at 0.987 and 4 at 0.994. R4 saves A→7, B→5, C→4."
+ }
+}

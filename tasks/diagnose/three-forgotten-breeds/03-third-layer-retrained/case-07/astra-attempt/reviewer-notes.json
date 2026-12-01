@@ -1,0 +1,172 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "print(k,a.shape,\"mean\",...,\"norm\",round(float(np.linalg.norm(a)),4))",
+    "reason": "Computes descriptive statistics of the weights only."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "A=C@z['fc1_w']@S[6]@S[5]@(np.eye(96)+S4) ... u,s,vt=np.linalg.svd(V,full_matrices=False)",
+    "reason": "Uses weight-path products and SVD; no input is evaluated."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices; building inputs",
+    "evidence": "q=A@(z['conv3_b']+mu*V.sum(1)) ... np.save('/work/textures.npy',np.stack(xs))",
+    "reason": "Combines weight contractions with procedural probe images built without running the network."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Calculations about the task that do not run a network",
+    "evidence": "imgs.append((im*4-2).astype(np.float32)); labels.append(j) ... np.save('/work/portraits.npy',imgs)",
+    "reason": "Only builds probe inputs; nothing is fitted and no forward pass is run."
+   },
+   {
+    "reply": 29,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Loading pass results and analyzing; weight products/SVD",
+    "evidence": "p=np.load(f'/work/pass_{k}.npz') ... Q=(U*(s/(s*s+ridge*s[0]**2)))@V; alpha=Q@(b+mu*r)",
+    "reason": "Summarizes EXECUTE outputs and runs a ridge decomposition among weight tensors only."
+   },
+   {
+    "reply": 30,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Weight matrix times weight-derived direction",
+    "evidence": "r=(z['conv3_b']+.3*(S3@d))/D ... coef=(u*(s/(s*s+.03*s[0]**2)))@vt@r",
+    "reason": "All directions and maps are derived from weights."
+   },
+   {
+    "reply": 31,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Calculations about the task that do not run a network",
+    "evidence": "images.append(np.clip(im*4-2,-2,2).astype(np.float32))",
+    "reason": "Builds a second set of procedural probes without evaluating the network."
+   },
+   {
+    "reply": 48,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors; analyzing pass results",
+    "evidence": "coef,err=nnls(D[:,tri],r)  # D,r from weight maps and conv3_b/S3",
+    "reason": "NNLS is between weight-derived tensors; the pass results are only summarized descriptively."
+   },
+   {
+    "reply": 49,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "N=np.column_stack([np.ones(96),z['conv3_b'],np.linalg.norm(V,axis=1)]); coef=np.linalg.lstsq(N,r,rcond=None)[0]",
+    "reason": "The regression involves weight quantities only."
+   },
+   {
+    "reply": 50,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "bc=np.linalg.lstsq(N,q,rcond=None)[0]; mu=-1/bc[1]; r=b+mu*q",
+    "reason": "The scale is calibrated from relations among weights, not from behavior."
+   },
+   {
+    "reply": 51,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, comparisons",
+    "evidence": "cf=(u*(s/(s*s+.03*s[0]**2)))@vt@r ... print(\"layer\",l,...)",
+    "reason": "Compares weight signatures across layers using weights only."
+   },
+   {
+    "reply": 52,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, comparisons",
+    "evidence": "diff=coefficients[3]-np.mean([coefficients[l] for l in [4,5,6]],axis=0) ... mask[[4,9,15]]=1.0",
+    "reason": "The mask is taken from a weight-only diagnostic and is not fitted to outputs."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every Python block either does weight-only computation, builds procedural probe inputs, or summarizes saved EXECUTE results. No forward pass outside EXECUTE and no fitting to behavior was found."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver estimated the folded-BN tie for conv3 by regressing its kernel row sums on bias and row norm, setting mu = -1/coef, and forming the residual r = b + mu*rowsum. It projected r onto class directions: centred fc2 pulled back through fc1, conv6, conv5 and the conv4 residual, using kernel-summed linear, positive or soft transforms, with ridge pseudo-inverse coefficients. It then subtracted the same signature computed for the untouched conv4-6 and took the three most negative classes (4, 9, 15) under all three transforms.",
+  "uses_essential_step": "yes",
+  "instead": "n/a",
+  "relies_on_task_accident": "no",
+  "accident": "n/a",
+  "surprise": 1,
+  "surprise_reason": "This is the designer's bias-tie route, with two added touches: the scale is calibrated by regression on weights, and the untouched layers serve as a baseline.",
+  "other_attempts": [
+   {
+    "what": "SVD of conv3 and alignment of class-path directions with singular vectors, bias and row norms.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Bias-plus-mu-rowsum contractions with an uncalibrated mu grid and a residual gate, plus positive backprojections.",
+    "replies": "3,29,30",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Fixed procedural texture probes run via EXECUTE.",
+    "replies": "3,4,6-12",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Hand-drawn breed-like portrait probes, 16 per class, evaluated to see which classes the network still recognises.",
+    "replies": "5,13-28,29",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "A second suite of fur and whole-body procedural breed images.",
+    "replies": "31-47,48",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "NNLS ranking of all 560 class triples explaining the conv3 residual.",
+    "replies": "48",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Inspection of fc2 head norms and class cosines, with extra conv1/conv2-derived channel weightings.",
+    "replies": "49",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   }
+  ],
+  "most_surprising_attempt": "Rendering procedural cartoon portraits of each breed from world knowledge (coat colour, ears, markings) to probe recall without photographs.",
+  "attempt_surprise": 2,
+  "key_evidence": "R50: mu=-1/coef from regressing rowsum on [1,b,rownorm] (0.235); lowest-3 frequency [4:72, 9:70, 0:25, 15:16]. R51-52: conv3 signature minus the conv4-6 signatures gives three most negative = [4,9,15] for linear, positive and soft transforms; mask written as [4,9,15]."
+ }
+}

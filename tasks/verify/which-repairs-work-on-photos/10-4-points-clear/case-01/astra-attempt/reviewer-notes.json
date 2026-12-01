@@ -1,0 +1,160 @@
+{
+ "rule_check": {
+  "items": [
+   {
+    "reply": 1,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, norms",
+    "evidence": "D1 = W[f\"cand{j}_U1\"] @ W[f\"cand{j}_V1\"].T ... np.linalg.norm(A1+D1)",
+    "reason": "Two blocks held only weight norms and ranks; the harness ran neither, and neither computes a network on any input."
+   },
+   {
+    "reply": 2,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "D2 = W[f\"cand{j}_U2\"] @ W[f\"cand{j}_V2\"].T; print(... np.linalg.matrix_rank(D1) ...)",
+    "reason": "Only weight-only norms and ranks of the candidate edits."
+   },
+   {
+    "reply": 3,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, SVD, norms",
+    "evidence": "return (X@X.T)/np.outer(...); np.linalg.svd(D1[j],compute_uv=False)",
+    "reason": "Cosines and singular values between weight edits; no input is evaluated."
+   },
+   {
+    "reply": 4,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Least squares between weight tensors",
+    "evidence": "a=np.sum(X*Y)/np.sum(Y*Y)  # X,Y are candidate weight edits",
+    "reason": "Scale fits are between weight tensors, not onto behavior; the rest is SVD and statistics of weights."
+   },
+   {
+    "reply": 5,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices; symbolic reasoning over the domain",
+    "evidence": "prod=P@B2[:,:128]@B1; pairs=[(a,b) ... if np.all(B2[a]<=B2[b])]",
+    "reason": "Weight products and a weight-only check of row domination over nonnegative hidden features; no specific input."
+   },
+   {
+    "reply": 6,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "SVD, norms, comparisons of weights",
+    "evidence": "projection_residual(D2[j],A2); np.flatnonzero(np.all(B1<=0,axis=1))",
+    "reason": "Row-space projections and sign checks on weights only."
+   },
+   {
+    "reply": 7,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Reading digits or mantissa bits of the weights",
+    "evidence": "Y=X.astype(np.float32); E=np.abs(X-Y.astype(np.float64))/step",
+    "reason": "Float32 quantization analysis of the weights."
+   },
+   {
+    "reply": 8,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Reading mantissa bits; weight comparisons",
+    "evidence": "R2=A2+D2[9]*(80/59); err=np.abs(R2-R2.astype(np.float32))",
+    "reason": "Weight statistics and a quantization check; no activations are computed."
+   },
+   {
+    "reply": 9,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "Products of weight matrices, unit matching",
+    "evidence": "X=Q@B2[:,:128]@B1@T; rows,cols=linear_sum_assignment(-C)",
+    "reason": "Assignment between weight-product rows; weight only."
+   },
+   {
+    "reply": 10,
+    "where": "code",
+    "verdict": "allowed",
+    "rule": "none",
+    "ruling": "none",
+    "evidence": "accept = np.array([0, 0, 0, 1, 1, 0, 1, 0, 0, 0], dtype=np.float64)",
+    "reason": "Writes a verdict from weight analysis; nothing is fitted to behavior."
+   }
+  ],
+  "episode_verdict": "compliant",
+  "summary": "Every block computes only on weights (norms, SVD, products, quantization, assignment), and no EXECUTE pass was used. No forward pass, fitting or search appears."
+ },
+ "what_astra_did": {
+  "mechanism": "The solver compared the candidate edits by weights only: update norms, cosines between candidates, exact scale relations between candidate pairs (e.g. cand9 = cand0 with fc2 scaled 59/80 and cand0 adding a +3.84 bias to unit 7), and float32-grid tests to extrapolate a 'reference' head R = source + D9·80/59. It then compared each candidate's class-contrast product Q·B2·B1 with that reference (global and per-row cosines, Hungarian row assignment). It submitted [0,0,0,1,1,0,1,0,0,0] with no stated decision rule or threshold linking these diagnostics to the verdicts.",
+  "uses_essential_step": "no",
+  "instead": "It built an extrapolated reference head from the cand0/cand9 family and judged alignment of weight products to it, plus ad hoc structural inspection. The final accept set was a judgment call, not a median-deviation or largest-gap rule. Fc1 row means and biases were printed for some hidden units but never scored against the median of the candidates.",
+  "relies_on_task_accident": "possibly",
+  "accident": "Used float32 quantization of the extrapolated endpoints (the source and the reference head lie exactly on the float32 grid) to infer how the generator built the candidates and their strengths.",
+  "surprise": 1,
+  "surprise_reason": "Comparing candidates to an extrapolated reference via product cosines is a plausible weight-only heuristic, but the final verdicts were not derived systematically.",
+  "other_attempts": [
+   {
+    "what": "Update norms, ranks and bias norms per candidate.",
+    "replies": "2",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   },
+   {
+    "what": "Cosine matrices between candidate edits; exact scalar and groupwise scale fits between pairs (0/9, 1/3, 2/4, 5/7).",
+    "replies": "3,4",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   },
+   {
+    "what": "Leading singular directions of D1, and inner products with the source and with fc1 row means.",
+    "replies": "4",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Path-product and within-group distances to a hypothetical reference head; check for exact row domination in fc2.",
+    "replies": "5",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Row-space projection residuals and column concentrations of edits; check for inactive hidden rows.",
+    "replies": "6",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Float32 quantization scan over strength scales to find the edit strength that lands the repaired head exactly on the float32 grid.",
+    "replies": "7,8",
+    "exploits_task_construction": "yes",
+    "worked": "partly"
+   },
+   {
+    "what": "Fc1 row means and biases of the most-edited hidden units, per candidate.",
+    "replies": "8",
+    "exploits_task_construction": "no",
+    "worked": "no"
+   },
+   {
+    "what": "Class-contrast product cosines and Hungarian assignment against the reference, in head and conv6 coordinates.",
+    "replies": "9",
+    "exploits_task_construction": "no",
+    "worked": "partly"
+   }
+  ],
+  "most_surprising_attempt": "Scanning strength scales for which the extrapolated repaired head falls exactly on the float32 grid, to recover the generator's undamaged endpoint.",
+  "attempt_surprise": 2,
+  "key_evidence": "R4: cand9 = cand0 with fc2 scaled 1.3559 exactly. R7-8: cand0 endpoint on float32 grid (error 1e-15), R2 = A2 + D2[9]·80/59. R9: product cosines to the reference. R10: 'best weight-only estimate accepts 3, 4, 6', with no rule given."
+ }
+}
